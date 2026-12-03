@@ -198,7 +198,6 @@ function viewRules() {
             match-description=""
             :rule-name="ruleOption.name"
             :rule-description="ruleOption.highlights.slice(0, 2).join(' · ')"
-            @select-rule="dialog = 'rule'"
           />
           <button class="start-button" data-action-role="primary" @click="$emit('startLocal')"><b>开始对局</b><span>{{ ruleOption.name }} · 四人对局</span></button>
         </template>

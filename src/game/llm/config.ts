@@ -317,7 +317,7 @@ export function parseLlmSettingsJson(text: string, current: LlmSettings = emptyL
     || root.kind !== LLM_SETTINGS_FILE_KIND
     || root.version !== LLM_SETTINGS_FILE_VERSION
     || !isRecord(root.settings)) {
-    throw new Error('不是受支持的莲花广麻大模型配置文件')
+    throw new Error('不是受支持的池州麻将大模型配置文件')
   }
   const rawSettings = root.settings
   if (!Array.isArray(rawSettings.presets)) throw new Error('presets 必须是数组')

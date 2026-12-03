@@ -35,7 +35,7 @@ function makeSource(players: GamePlayer[]): SnapshotSource {
 function context(overrides: Partial<Parameters<typeof serializeStateToSnapshot>[2]> = {}) {
   return {
     roomId: 'R',
-    rulesetId: 'lotus-classic' as const,
+    rulesetId: 'congyang' as const,
     authorityEpoch: 'epoch-1',
     sequence: 1,
     ...overrides,
@@ -139,5 +139,19 @@ describe('serializeStateToSnapshot', () => {
     if (decoded?.kind === 'state_snapshot') {
       expect(decoded.players[0].greenDiscards).toEqual(['green'])
     }
+  })
+
+  it('wallSlots 仅下发物理张位坐标而不泄露牌面（includeWall=false 时同样保留）', () => {
+    const source = makeSource([player(0, []), player(1, []), player(2, []), player(3, [])])
+    source.wall = ref<TileType[]>(['m1', 'm2', 'm3'])
+    source.wallSlots = ref([
+      { tile: 'm1', stackIndex: 10, layer: 1 as const },
+      { tile: 'm2', stackIndex: 10, layer: 0 as const },
+      { tile: 'm3', stackIndex: 12, layer: 0 as const },
+    ])
+    const snapshot = serializeStateToSnapshot(source, 1, context({ includeWall: false }))
+    expect(snapshot.wall).toBeUndefined()
+    expect(snapshot.wallSlots).toEqual([20, 21, 25])
+    expect(decodeServerMessage(snapshot)).not.toBeNull()
   })
 })

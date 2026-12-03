@@ -18,7 +18,7 @@ type SnapshotState = Pick<RemoteGameState,
   | 'revealHands' | 'winningPlayerIndex' | 'round' | 'dealer' | 'honba'
   | 'matchFinished' | 'waitingNextRound'
   | 'rulesetId' | 'secondDice' | 'flipTile' | 'jokerTiles' | 'wildcardTiles'
-  | 'flipStack' | 'openingStack' | 'wallBreakIndex' | 'matchType'
+  | 'flipStack' | 'flipBottomTaken' | 'wallSlots' | 'openingStack' | 'wallBreakIndex' | 'matchType'
 >
 
 export interface SnapshotReconcilerOptions {
@@ -179,12 +179,14 @@ export function createSnapshotReconciler({
     // 场次也是牌局事实，不能只信加入时读取的房间元数据；重进/旧缓存可能
     // 带着旧的 east/hanchan 值。以后续当前房主快照为唯一来源。
     state.matchType.value = snapshot.mode
-    state.rulesetId.value = snapshot.rulesetId ?? 'lotus-classic'
+    state.rulesetId.value = snapshot.rulesetId ?? 'congyang'
     state.secondDice.value = snapshot.secondDice ?? snapshot.dice ?? [1, 1]
     state.flipTile.value = snapshot.flipTile ?? null
     state.jokerTiles.value = snapshot.jokerTiles ?? []
     state.wildcardTiles.value = snapshot.wildcardTiles ?? []
     state.flipStack.value = snapshot.flipStack ?? null
+    state.flipBottomTaken.value = Boolean(snapshot.flipBottomTaken)
+    state.wallSlots.value = snapshot.wallSlots ? [...snapshot.wallSlots] : []
     state.openingStack.value = snapshot.openingStack ?? null
     state.wallBreakIndex.value = snapshot.wallBreakIndex ?? 0
   }

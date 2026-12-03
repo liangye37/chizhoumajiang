@@ -14,7 +14,7 @@ export interface UseReplayRecorderOptions {
 }
 
 export interface ReplayRecording {
-  /** 传给 useGame / useLotusGame / useBloodFlowGame 的可选 recorder 参数。 */
+  /** 传给 useLotusGame 的可选 recorder 参数。 */
   hooks: ReplayRecorder['hooks']
   storage: ReplayStorage
   /** 本地存储可用（无 IDB / 隐私模式 / 写入失败后为 false）。 */

@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import { createActiveGamePort, type GameMode } from './activeGamePort'
-import { useGame } from '../local/useGame'
+import { useLotusGame as useGame } from '../../variants/lotus/lotusGame'
 
 describe('ActiveGamePort', () => {
   it('switches every state read to the selected adapter without rebuilding consumers', () => {

@@ -7,7 +7,7 @@
 //
 // 判据按**玩法口径**分开，因为两套重跑起点不是一回事（`AnalysisReproduction` 里的字段说明）：
 // - 翻精癞子（`lotus-legacy`）：环状牌墙 136 张 + 两颗骰子 + 庄家；
-// - 血流（不写 `variant`）：发牌后剩余牌墙 + 四家初始手牌 + 庄家第 14 张下标。
+// - 环状牌墙以外的口径（不写 `variant`）：发牌后剩余牌墙 + 四家初始手牌 + 庄家第 14 张下标。
 // 硬套一份清单必然把本来完整的记录判成缺失（缺的字段名甚至会张冠李戴）。
 import type { AnalysisReproduction } from './types'
 
@@ -23,11 +23,11 @@ export function isRingWallReproduction(record: AnalysisReproduction): boolean {
 }
 
 /**
- * 血流口径必需字段：与 `openingFromReproduction` 的检查清单**逐项对齐**（那是它重建开局的
+ * 发牌后牌墙口径必需字段：与 `openingFromReproduction` 的检查清单**逐项对齐**（那是它重建开局的
  * 硬要求），再加 `openingScores`（没有它结束分数无从比对，校验器会直接报"不可比对"）。
  * 两处清单若不一致，"导出说可复现、校验器说缺字段"这种自相矛盾迟早会出现。
  */
-function bloodFlowDeficiencies(record: AnalysisReproduction): string[] {
+function postDealWallDeficiencies(record: AnalysisReproduction): string[] {
   const missing: string[] = []
   if (!record.initialWall?.length) missing.push('initialWall（发牌后牌墙）')
   if (!record.initialHands || record.initialHands.length !== 4) missing.push('initialHands（四家）')
@@ -108,7 +108,7 @@ export function reproductionDeficiencies(record: AnalysisReproduction | null | u
     return [record.unavailableReason ? `复现数据不可用：${record.unavailableReason}` : '复现数据被标记为不可用']
   }
   if (record.variant === 'lotus-classic') return lotusClassicDeficiencies(record)
-  return isRingWallReproduction(record) ? lotusLegacyDeficiencies(record) : bloodFlowDeficiencies(record)
+  return isRingWallReproduction(record) ? lotusLegacyDeficiencies(record) : postDealWallDeficiencies(record)
 }
 
 /** 这条复现数据是否**内容完整**（能重跑 + 能交叉校验）。 */

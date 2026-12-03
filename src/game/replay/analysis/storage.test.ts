@@ -85,7 +85,7 @@ function twoTabs(budgetBytes: number) {
 describe('分析区存储', () => {
   it('追加后可按序读回，账本记录条数与落库字节', async () => {
     const storage = makeStorage()
-    const result = await storage.write('m1', { rulesetId: 'lotus-blood-flow' }, parts(120))
+    const result = await storage.write('m1', { rulesetId: 'congyang' }, parts(120))
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.blocks).toBeGreaterThanOrEqual(1)
@@ -107,13 +107,13 @@ describe('分析区存储', () => {
 
   it('块不可变：同序号不会被覆盖，序号随写入递增', async () => {
     const storage = makeStorage()
-    await storage.write('m1', { rulesetId: 'lotus-blood-flow' }, parts(1))
+    await storage.write('m1', { rulesetId: 'congyang' }, parts(1))
     const first = await storage.read('m1')
     expect(first.meta?.blockCount).toBe(1)
 
     const driver = createAnalysisMemoryDriver()
     const direct = createAnalysisStorage({ driver })
-    await direct.write('m1', { rulesetId: 'lotus-blood-flow' }, parts(1))
+    await direct.write('m1', { rulesetId: 'congyang' }, parts(1))
     const second = await driver.putBlock({
       id: 'm1#1', matchId: 'm1', sequence: 1, codec: 'raw', rawBytes: 1, storedBytes: 1,
       checksum: 'fnv1a-00000000', parts: 1, payload: new Uint8Array([0]),
@@ -143,14 +143,14 @@ describe('分析区存储', () => {
     // 模拟"标签页 A 正在写一大块"：它的在途预留必须被 B 看见
     const other = leaseFor('tab-a')
     other.reserve(900)
-    const blocked = await b.write('m-b', { rulesetId: 'lotus-blood-flow' }, parts(20))
+    const blocked = await b.write('m-b', { rulesetId: 'congyang' }, parts(20))
     // B 自己的账本是空的，但 A 占着 900/1000 ⇒ 本块放不下：暂停并留痕（detail 里带上在途数字）
     expect(blocked).toMatchObject({ ok: false, reason: 'paused' })
     expect(blocked.detail).toContain('inflight=900')
 
     // A 关掉且不再心跳：超过 ttl 后它的预留被回收，B 立刻写得进去（清空后另开一场）
     clock.at += 31_000
-    const allowed = await b.write('m-b2', { rulesetId: 'lotus-blood-flow' }, parts(20))
+    const allowed = await b.write('m-b2', { rulesetId: 'congyang' }, parts(20))
     expect(allowed.ok, '回收遗留预留后应能写入').toBe(true)
   })
 
@@ -158,7 +158,7 @@ describe('分析区存储', () => {
   it('超大单条记录：分块保持有界，读回后原文逐字一致（§9.3）', async () => {
     const storage = makeStorage()
     const answer = '字'.repeat(80_000)
-    const result = await storage.write('m1', { rulesetId: 'lotus-blood-flow' }, [
+    const result = await storage.write('m1', { rulesetId: 'congyang' }, [
       { tag: 'config', value: { id: 'config/m1/1' } },
       { tag: 'llmAttempt', value: { id: 'attempt/1', answer } },
     ])
@@ -177,7 +177,7 @@ describe('分析区存储', () => {
   it('片段缺片：读取侧标为不完整（fragment-incomplete），不返回半份数据', async () => {
     const storage = makeStorage()
     // 直接写入"只有第 0 片、却声明共 9 片"的片段（模拟落库中断后的库内容）
-    await storage.write('m1', { rulesetId: 'lotus-blood-flow' }, [
+    await storage.write('m1', { rulesetId: 'congyang' }, [
       { tag: 'fragment', value: { id: 'g1', index: 0, total: 9, tag: 'llmAttempt', text: '{"answer":"半份' } },
     ])
     const read = await storage.read('m1')
@@ -190,7 +190,7 @@ describe('分析区存储', () => {
   // 而不是两页同时删、把彼此的账本与配置引用搞乱。
   it('跨标签页淘汰协调：令牌被别的页持有时本页不淘汰，释放后又能淘汰', async () => {
     const { b, leaseFor } = twoTabs(10_000_000)
-    await b.write('older', { rulesetId: 'lotus-blood-flow' }, parts(30))
+    await b.write('older', { rulesetId: 'congyang' }, parts(30))
     const before = (await b.read('older')).meta?.blockCount ?? 0
     expect(before).toBeGreaterThan(0)
 
@@ -209,7 +209,7 @@ describe('分析区存储', () => {
 
   it('压缩不可用且超出 raw 预算：不落库、暂停该场并留下缺失原因', async () => {    withoutCompression()
     const storage = makeStorage({ rawBudgetBytes: 10 })
-    const result = await storage.write('m1', { rulesetId: 'lotus-blood-flow' }, parts(10))
+    const result = await storage.write('m1', { rulesetId: 'congyang' }, parts(10))
     // 失败原因统一为 'paused'，而 detail 写明**最初**是哪一步暂停的（否则线上只能看到笼统的 budget）
     expect(result).toMatchObject({ ok: false, reason: 'paused', storedBytes: 0, blocks: 0, paused: true })
     expect(result.detail).toContain('raw-block-over-budget')
@@ -218,13 +218,13 @@ describe('分析区存储', () => {
     expect(read.meta?.status).toBe('partial')
     expect(read.meta?.gaps.map((gap) => gap.reason)).toContain('raw-block-over-budget')
     // 暂停后不再尝试写入，而不是反复失败（§9.3、§9.4）
-    expect(await storage.write('m1', { rulesetId: 'lotus-blood-flow' }, parts(1))).toMatchObject({ ok: false, paused: true })
+    expect(await storage.write('m1', { rulesetId: 'congyang' }, parts(1))).toMatchObject({ ok: false, paused: true })
   })
 
   it('字节预算：先淘汰最久未查看的分析区，受保护的当前场不动；仍不够则暂停并留痕', async () => {
     const storage = makeStorage({ maxBytes: 1_000_000 })
-    await storage.write('old', { rulesetId: 'lotus-blood-flow' }, parts(60))
-    await storage.write('recent', { rulesetId: 'lotus-blood-flow' }, parts(60))
+    await storage.write('old', { rulesetId: 'congyang' }, parts(60))
+    await storage.write('recent', { rulesetId: 'congyang' }, parts(60))
     const oldBytes = (await storage.read('old')).meta?.storedBytes ?? 0
     const recentBytes = (await storage.read('recent')).meta?.storedBytes ?? 0
     await storage.markViewed('recent')
@@ -238,7 +238,7 @@ describe('分析区存储', () => {
 
     // 当前正在写入的场次受保护：预算不足时暂停它自己，而不是删掉它
     storage.setBudget(10)
-    const paused = await storage.write('recent', { rulesetId: 'lotus-blood-flow' }, parts(40))
+    const paused = await storage.write('recent', { rulesetId: 'congyang' }, parts(40))
     expect(paused).toMatchObject({ ok: false, reason: 'paused', paused: true })
     // detail 必须带上当时的账本数字：只报"预算不足"无法区分账本异常与真的满了
     expect(paused.detail).toContain('budget-exceeded')
@@ -250,8 +250,8 @@ describe('分析区存储', () => {
 
   it('生命周期绑定场次：展示回放已不在的场，其分析区同步清理', async () => {
     const storage = makeStorage()
-    await storage.write('m1', { rulesetId: 'lotus-blood-flow' }, parts(5))
-    await storage.write('m2', { rulesetId: 'lotus-blood-flow' }, parts(5))
+    await storage.write('m1', { rulesetId: 'congyang' }, parts(5))
+    await storage.write('m2', { rulesetId: 'congyang' }, parts(5))
     await storage.retainConfig('m2', { id: 'cfg-1', value: { rulesVersion: 'v1' } })
 
     const removed = await storage.reconcileLifecycle(['m1'])
@@ -263,7 +263,7 @@ describe('分析区存储', () => {
 
   it('单独删除分析区：留「已删除」墓碑、释放字节与配置引用，展示回放不受影响', async () => {
     const storage = makeStorage()
-    await storage.write('m1', { rulesetId: 'lotus-blood-flow' }, parts(30))
+    await storage.write('m1', { rulesetId: 'congyang' }, parts(30))
     await storage.retainConfig('m1', { id: 'cfg-1', value: { rulesVersion: 'v1' } })
     const before = await storage.usage()
     expect(before.bytes).toBeGreaterThan(0)
@@ -275,7 +275,7 @@ describe('分析区存储', () => {
     expect(after.matches).toBe(0)
     expect((await storage.read('m1')).parts).toHaveLength(0)
     // 字节账本不再计入已删除场
-    const write = await storage.write('m1', { rulesetId: 'lotus-blood-flow' }, parts(2))
+    const write = await storage.write('m1', { rulesetId: 'congyang' }, parts(2))
     expect(write.ok).toBe(true)
   })
 
@@ -283,13 +283,13 @@ describe('分析区存储', () => {
   // 且 noteGap 会继续把状态压回 deleted —— 四态就再也回不去。
   it('已删除的场次再写入 ⇒ 状态复活为完整，配置引用不漏（§9.2、§9.4）', async () => {
     const storage = makeStorage()
-    await storage.write('m1', { rulesetId: 'lotus-blood-flow' }, parts(5))
+    await storage.write('m1', { rulesetId: 'congyang' }, parts(5))
     await storage.removeAnalysis('m1')
     expect(await storage.status('m1')).toBe('deleted')
 
     // 导入流程的真实顺序：先登记配置引用，再写回记录
     await storage.retainConfig('m1', { id: 'cfg-imported', value: { rulesVersion: 'v1' } })
-    const write = await storage.write('m1', { rulesetId: 'lotus-blood-flow' }, parts(4))
+    const write = await storage.write('m1', { rulesetId: 'congyang' }, parts(4))
     expect(write.ok).toBe(true)
     expect(await storage.status('m1'), '写入后不应继续是「已删除」').toBe('complete')
     const read = await storage.read('m1')
@@ -310,8 +310,8 @@ describe('分析区存储', () => {
     const driver = createAnalysisMemoryDriver()
     const storage = createAnalysisStorage({ driver })
     const config = { id: 'cfg-shared', value: { rulesVersion: 'v1', aiStrategy: 'source-v2' } }
-    await storage.write('A', { rulesetId: 'lotus-blood-flow' }, parts(2))
-    await storage.write('B', { rulesetId: 'lotus-blood-flow' }, parts(2))
+    await storage.write('A', { rulesetId: 'congyang' }, parts(2))
+    await storage.write('B', { rulesetId: 'congyang' }, parts(2))
     await storage.retainConfig('A', config)
     await storage.retainConfig('B', config)
     expect((await driver.listConfigs())[0].owners.sort()).toEqual(['A', 'B'])
@@ -334,10 +334,10 @@ describe('分析区存储', () => {
   it('后台写入不刷新最近查看时间；markViewed 才会刷新', async () => {
     let clock = 1_000
     const storage = makeStorage({ now: () => clock })
-    await storage.write('m1', { rulesetId: 'lotus-blood-flow' }, parts(2))
+    await storage.write('m1', { rulesetId: 'congyang' }, parts(2))
     const created = (await storage.read('m1')).meta!
     clock += 5_000
-    await storage.write('m1', { rulesetId: 'lotus-blood-flow' }, parts(2))
+    await storage.write('m1', { rulesetId: 'congyang' }, parts(2))
     expect((await storage.read('m1')).meta?.lastViewedAt).toBe(created.lastViewedAt)
     await storage.markViewed('m1')
     expect((await storage.read('m1')).meta?.lastViewedAt).toBe(clock)
@@ -352,22 +352,22 @@ describe('分析区存储', () => {
     })
     const replaySide = makeStorage()
 
-    const result = await broken.write('m1', { rulesetId: 'lotus-blood-flow' }, parts(3))
+    const result = await broken.write('m1', { rulesetId: 'congyang' }, parts(3))
     expect(result).toMatchObject({ ok: false })
     expect(broken.available()).toBe(false)
     expect(errors.join(' | ')).toContain('追加分析块 失败')
     // 失败后所有调用安全空转，不抛错
-    await expect(broken.write('m1', { rulesetId: 'lotus-blood-flow' }, parts(1))).resolves.toMatchObject({ ok: false })
+    await expect(broken.write('m1', { rulesetId: 'congyang' }, parts(1))).resolves.toMatchObject({ ok: false })
     await expect(broken.usage()).resolves.toEqual({ bytes: 0, matches: 0 })
     await expect(broken.reconcileLifecycle([])).resolves.toEqual([])
     // 展示回放侧（独立实例）仍然正常工作
-    await expect(replaySide.write('m1', { rulesetId: 'lotus-blood-flow' }, parts(3))).resolves.toMatchObject({ ok: true })
+    await expect(replaySide.write('m1', { rulesetId: 'congyang' }, parts(3))).resolves.toMatchObject({ ok: true })
     expect(replaySide.available()).toBe(true)
   })
 
   it('noteGap 把缺失范围与原因写进元数据（不完整也必须留痕）', async () => {
     const storage = makeStorage()
-    await storage.write('m1', { rulesetId: 'lotus-blood-flow' }, parts(2))
+    await storage.write('m1', { rulesetId: 'congyang' }, parts(2))
     await storage.noteGap('m1', { scope: 'round', from: 3, to: 4, reason: 'queue-overflow' })
     const meta = (await storage.read('m1')).meta!
     expect(meta.status).toBe('partial')
@@ -378,7 +378,7 @@ describe('分析区存储', () => {
   it('没有驱动的环境（无 IDB）所有方法安全空转', async () => {
     const storage = createAnalysisStorage({ driver: null })
     expect(storage.available()).toBe(false)
-    await expect(storage.write('m1', { rulesetId: 'lotus-blood-flow' }, parts(1))).resolves.toMatchObject({ ok: false, reason: 'unavailable' })
+    await expect(storage.write('m1', { rulesetId: 'congyang' }, parts(1))).resolves.toMatchObject({ ok: false, reason: 'unavailable' })
     await expect(storage.read('m1')).resolves.toMatchObject({ parts: [], meta: null })
     await expect(storage.status('m1')).resolves.toBe('disabled')
     await expect(storage.usage()).resolves.toEqual({ bytes: 0, matches: 0 })

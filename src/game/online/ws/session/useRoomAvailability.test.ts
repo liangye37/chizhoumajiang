@@ -24,7 +24,7 @@ describe('useRoomAvailability', () => {
 
     const gameMode = ref<GameMode>('remote')
     const roomId = ref('ROOM01')
-    const { roomMeta } = useRoomAvailability(gameMode, roomId, ref('lotus-classic'))
+    const { roomMeta } = useRoomAvailability(gameMode, roomId, ref('congyang'))
     await nextTick()
     expect(getRoomMeta).toHaveBeenCalledTimes(1)
     expect(roomMeta.value?.llmAvailable).toBe(true)
@@ -44,7 +44,7 @@ describe('useRoomAvailability', () => {
     const classic = { active: 1, max: 4 }
     const legacy = { active: 3, max: 4 }
     vi.mocked(getRoomMeta).mockResolvedValueOnce(classic)
-    const selectedRule = ref<RuleVariant>('lotus-classic')
+    const selectedRule = ref<RuleVariant>('congyang')
     const { roomMeta, refresh } = useRoomAvailability(ref<GameMode>('remote'), ref(''), selectedRule)
     await nextTick()
     expect(roomMeta.value).toEqual(classic)
@@ -74,9 +74,9 @@ describe('useRoomAvailability', () => {
     await refresh()
     expect(roomMeta.value?.active).toBe(2)
     vi.mocked(getRoomMeta).mockRejectedValueOnce(new Error('offline'))
-    selectedRule.value = 'lotus-blood-flow'
+    selectedRule.value = 'congyang'
     await nextTick()
-    expect(getRoomMeta).toHaveBeenLastCalledWith('lotus-blood-flow')
+    expect(getRoomMeta).toHaveBeenLastCalledWith('congyang')
     expect(roomMeta.value).toBeNull()
   })
 })

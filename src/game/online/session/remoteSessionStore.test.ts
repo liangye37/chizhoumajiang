@@ -28,7 +28,7 @@ describe('remoteSessionStore', () => {
       playerId: 'guest-1',
       seatToken: 'seat-secret',
       mode: 'hanchan',
-      rulesetId: 'lotus-classic',
+      rulesetId: 'congyang',
     }
 
     store.saveGuestId('guest-1')
@@ -59,7 +59,7 @@ describe('remoteSessionStore', () => {
       nickname: '莲花',
       playerId: 'guest-1',
       mode: 'east',
-      rulesetId: 'lotus-classic',
+      rulesetId: 'congyang',
       savedAt: now - 3 * 60 * 60 * 1000, // 3 小时前保存（超过 2h TTL）
     })
     // 过期 → 返回 null 并清除存储。
@@ -68,7 +68,7 @@ describe('remoteSessionStore', () => {
     // 未过期（如 1 小时前）→ 仍可恢复。
     storage.data[REMOTE_STORAGE_KEYS.session] = JSON.stringify({
       roomId: 'LIVEROOM', rejoinCode: '', nickname: '莲花', playerId: 'guest-1', mode: 'east',
-      rulesetId: 'lotus-classic', savedAt: now - 60 * 60 * 1000,
+      rulesetId: 'congyang', savedAt: now - 60 * 60 * 1000,
     })
     expect(store.loadSession(() => now)?.roomId).toBe('LIVEROOM')
   })
@@ -83,7 +83,7 @@ describe('remoteSessionStore', () => {
     storage.data[REMOTE_STORAGE_KEYS.session] = JSON.stringify({ roomId: 'A', mode: 'east' })
     expect(store.loadSession()).toEqual({
       roomId: 'A', rejoinCode: undefined, nickname: '', playerId: '', mode: 'east',
-      rulesetId: 'lotus-classic', savedAt: undefined,
+      rulesetId: 'congyang', savedAt: undefined,
     })
     storage.data[REMOTE_STORAGE_KEYS.session] = JSON.stringify({ rejoinCode: 'B', mode: 'east' })
     expect(store.loadSession()).toBeNull()

@@ -7,8 +7,6 @@ import type {
   WinPresentation,
 } from './types'
 
-import type { BloodFlowTableState } from '../../variants/lotus/bloodFlow/types'
-
 export interface RefLike<T> {
   value: T
 }
@@ -102,10 +100,12 @@ export interface RoundResult {
   robbedKong?: boolean
   robbedKongPlayerIndex?: number
   winTile?: TileType
-  /** 莲花麻将胡牌类型（自摸/点炮/抢杠/天胡/地胡/跑风/捉跑风），供结算标题展示。 */
-  winType?: 'self-draw' | 'discard' | 'robbed-kong' | 'tianhu' | 'dihu' | 'paofeng' | 'caught-paofeng'
+  /** 莲花麻将胡牌类型（自摸/点炮/抢杠/天胡/地胡/跑风/捉跑风/掷色子/直杠），供结算标题展示。 */
+  winType?: 'self-draw' | 'discard' | 'robbed-kong' | 'tianhu' | 'dihu' | 'paofeng' | 'caught-paofeng' | 'dice-kong' | 'straight-kong'
   paofengSuccess?: boolean
   caughtPaofengSeat?: number
+  diceKongWin?: boolean
+  straightKongWin?: boolean
 }
 
 export interface WinEffect {
@@ -132,16 +132,21 @@ export interface WaitInfo {
 }
 
 export interface GameCapabilities {
-  bloodFlow?: BloodFlowTableState | null
   chi?: { choose(optionIndex: number): void }
   windKong?: { available: boolean; execute(): void }
+  greenDraw?: { available: boolean; execute(): void }
   paofeng?: { available: boolean; execute(): void }
+  rollDice?: { available: boolean; execute(): void }
+  straightKong?: { available: boolean; execute(): void }
   lotusTable?: {
     flipTile: TileType | null
     jokerTiles: TileType[]
     wildcardTiles: TileType[]
     wallBreakIndex: number
     flipStack: number | null
+    flipBottomTaken?: boolean
+    /** 剩余牌墙各张的物理张位（0..135，2*stack + (1-layer)），用于 3D 精确扣除掷色子翻走的牌。 */
+    wallSlots?: number[]
   }
 }
 

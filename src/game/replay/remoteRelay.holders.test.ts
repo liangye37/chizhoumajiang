@@ -49,7 +49,7 @@ function makeRound(matchId: string, roundIndex: number): ReplayRound {
 
 function makeMatch(matchId: string, roundCount: number): ReplayMatch {
   return {
-    id: matchId, schemaVersion: 1, rulesetId: 'lotus-blood-flow', rulesetName: '莲花麻将·血流',
+    id: matchId, schemaVersion: 1, rulesetId: 'congyang', rulesetName: '池州麻将',
     matchType: 'east', matchName: '东风场', gameMode: 'remote', themeName: 'llm',
     players: [0, 1, 2, 3].map((seat) => ({ seat, name: `P${seat}`, avatar: '', startScore: 1000 })),
     humanSeat: 0, startedAt: 1, endedAt: 2, status: 'finished', roundCount, myRank: 1, myScore: 100,

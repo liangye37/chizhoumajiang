@@ -33,7 +33,7 @@ export function createRemoteGameState(options: RemoteGameStateOptions = {}) {
   const avatar = ref('')
   const playerId = ref(options.guestId ?? '')
   const roomTimeLimit = ref<number | null>(null)
-  const rulesetId = ref<RuleVariant>('lotus-classic')
+  const rulesetId = ref<RuleVariant>('congyang')
   const autoPlay = ref(options.autoPlay ?? autoPlayFromUrl())
 
   // 对局状态与客户端表现状态（快照驱动）。
@@ -71,10 +71,16 @@ export function createRemoteGameState(options: RemoteGameStateOptions = {}) {
   const jokerTiles = ref<TileType[]>([])
   const wildcardTiles = ref<TileType[]>([])
   const flipStack = ref<number | null>(null)
+  const flipBottomTaken = ref(false)
+  const wallSlots = ref<number[]>([])
   const openingStack = ref<number | null>(null)
   const wallBreakIndex = ref(0)
   const turnCanHu = ref(false)
   const turnCanWindKong = ref(false)
+  const turnCanGreenDraw = ref(false)
+  const turnCanPaofeng = ref(false)
+  const turnCanRollDice = ref(false)
+  const turnCanStraightKong = ref(false)
 
   return {
     sessionStatus, sessionError, roomId, mySeat, nickname, avatar, playerId,
@@ -84,8 +90,8 @@ export function createRemoteGameState(options: RemoteGameStateOptions = {}) {
     scoreFlowEvent, result, winEffect, winPresentation, revealHands,
     winningPlayerIndex, round, dealer, honba, matchType, matchFinished,
     dealAnimation, openingStage, diceValues, diceThrowerIndex, userDrewThisTurn, waitingNextRound,
-    secondDice, flipTile, jokerTiles, wildcardTiles, flipStack, openingStack, wallBreakIndex,
-    turnCanHu, turnCanWindKong,
+    secondDice, flipTile, jokerTiles, wildcardTiles, flipStack, flipBottomTaken, wallSlots, openingStack, wallBreakIndex,
+    turnCanHu, turnCanWindKong, turnCanGreenDraw, turnCanPaofeng, turnCanRollDice, turnCanStraightKong,
   }
 }
 

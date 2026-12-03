@@ -4,7 +4,6 @@ import type { GamePhase } from '../../core/contracts/gamePort'
 import type { MatchType } from '../../core/contracts/types'
 import type { RuleVariant } from '../../core/rules/ruleVariants'
 import type { LobbySeat } from '../vibe/vibeLobby'
-import { login, loginRequired } from '../vibe/vibeClient'
 
 export interface RemoteLobbyActions {
   createRoom(mode: MatchType, capacity: number, rulesetId?: RuleVariant): Promise<void>
@@ -102,18 +101,16 @@ export function createRemoteLobbyController(options: RemoteLobbyControllerOption
 
   function createRoom() {
     if (options.roomId.value) return
-    if (loginRequired.value) { void login(); return }
     const name = nicknameInput.value.trim()
     if (!name) return
     options.nickname.value = name
     void options.guardEntry(() => void options.actions.createRoom(
-      options.selectedMatch.value, 4, options.selectedRule?.value ?? 'lotus-classic',
+      options.selectedMatch.value, 4, options.selectedRule?.value ?? 'congyang',
     ))
   }
 
   function joinRoom() {
     if (options.roomId.value) return
-    if (loginRequired.value) { void login(); return }
     const name = nicknameInput.value.trim()
     const code = joinCode.value.trim()
     if (!name || !code) return

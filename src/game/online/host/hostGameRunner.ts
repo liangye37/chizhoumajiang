@@ -600,6 +600,10 @@ export function startHostGame<TController>(options: HostGameRunnerOptions<TContr
       game.lastDiscard.value?.id ?? 0,
       game.wallHeadDrawn.value,
       game.wall.value.length,
+      game.flipBottomTaken?.value ? 1 : 0,
+      game.wallSlots?.value?.length
+        ? game.wallSlots.value.map((slot) => slot.stackIndex * 2 + (1 - slot.layer)).join(',')
+        : '',
       game.announcement.value?.text ?? '',
       game.result.value?.winnerIndex ?? -1,
       game.winPresentation.value?.winnerIndex ?? -1,

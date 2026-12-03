@@ -9,7 +9,7 @@ import type { AnalysisDecision, AnalysisDecisionState, AnalysisLlmAttempt } from
 // 状态去重、失败只暂停分析，以及"录制不修改调用方传进来的任何对象"（§10.1、§10.7 的单元级证据）。
 
 const matchInput = {
-  engineBuild: 'blood-flow@test', rulesVersion: 'lotus-blood-flow-v1', rulesFingerprint: 'r1',
+  engineBuild: 'congyang@test', rulesVersion: 'congyang-v1', rulesFingerprint: 'r1',
   rules: { rounds: 4 }, aiStrategy: 'source-v2', aiFingerprint: 'a1', aiConfig: { reform: true },
   seatControl: ['human', 'llm', 'llm', 'local-ai'] as const,
 }
@@ -20,7 +20,7 @@ function setup(options: { enabled?: boolean; storage?: AnalysisStorage | null; c
   const recorder = createAnalysisRecorder({
     enabled: options.enabled ?? true,
     matchId: 'm1',
-    rulesetId: 'lotus-blood-flow',
+    rulesetId: 'congyang',
     storage,
     now: () => 1_700_000_000_000,
     monotonic: () => clock.mono,
@@ -92,9 +92,9 @@ describe('分析录制核心（P0）', () => {
   it('提示词模板按 id 去重：同一模板只落一条，不同版本各落一条', async () => {
     const { recorder, storage } = setup()
     recorder.beginMatch({ ...matchInput, seatControl: [...matchInput.seatControl] })
-    recorder.promptTemplate({ id: 'bloodFlow-decision/v1/稳健/plain', content: '系统提示正文' })
-    recorder.promptTemplate({ id: 'bloodFlow-decision/v1/稳健/plain', content: '系统提示正文' })
-    recorder.promptTemplate({ id: 'bloodFlow-decision/v1/激进/plain', content: '另一份系统提示' })
+    recorder.promptTemplate({ id: 'congyang-decision/v1/稳健/plain', content: '系统提示正文' })
+    recorder.promptTemplate({ id: 'congyang-decision/v1/稳健/plain', content: '系统提示正文' })
+    recorder.promptTemplate({ id: 'congyang-decision/v1/激进/plain', content: '另一份系统提示' })
 
     // 决策只引用模板 id + 变量，不重复模板正文
     recorder.windowOpened({
@@ -103,16 +103,16 @@ describe('分析录制核心（P0）', () => {
     })
     const attemptId = recorder.attemptStarted({
       decisionWindowId: 'w1', seat: 1, requestId: 'req-1', attempt: 1, provider: 'p', requestModel: 'm', sampling: {},
-      promptTemplateId: 'bloodFlow-decision/v1/稳健/plain', promptVariables: { seat: 1, hand: ['m5'] },
+      promptTemplateId: 'congyang-decision/v1/稳健/plain', promptVariables: { seat: 1, hand: ['m5'] },
     })
     recorder.attemptFinished(attemptId, { outcome: 'success' })
     await recorder.finish()
 
     const templates = await readParts(storage, 'promptTemplate') as Array<{ id: string; content: string }>
-    expect(templates.map(template => template.id)).toEqual(['bloodFlow-decision/v1/稳健/plain', 'bloodFlow-decision/v1/激进/plain'])
+    expect(templates.map(template => template.id)).toEqual(['congyang-decision/v1/稳健/plain', 'congyang-decision/v1/激进/plain'])
     expect(templates[0].content).toBe('系统提示正文')
     const attempts = await readParts(storage, 'llm') as AnalysisLlmAttempt[]
-    expect(attempts[0].promptTemplateId).toBe('bloodFlow-decision/v1/稳健/plain')
+    expect(attempts[0].promptTemplateId).toBe('congyang-decision/v1/稳健/plain')
     expect(attempts[0].promptVariables).toEqual({ seat: 1, hand: ['m5'] })
     expect(JSON.stringify(attempts[0])).not.toContain('系统提示正文')
   })
@@ -144,7 +144,7 @@ describe('分析录制核心（P0）', () => {
 
     const configs = await readParts(storage, 'config')
     expect(configs).toHaveLength(1)
-    expect(configs[0]).toMatchObject({ id: configId, rulesVersion: 'lotus-blood-flow-v1', seatControl: ['human', 'llm', 'llm', 'local-ai'] })
+    expect(configs[0]).toMatchObject({ id: configId, rulesVersion: 'congyang-v1', seatControl: ['human', 'llm', 'llm', 'local-ai'] })
 
     const states = await readParts(storage, 'decisionState') as AnalysisDecisionState[]
     expect(states).toHaveLength(1)
@@ -264,7 +264,7 @@ describe('分析录制核心（P0）', () => {
     const errors: string[] = []
     const storage = createAnalysisMemoryStorage()
     const recorder = createAnalysisRecorder({
-      enabled: true, matchId: 'm1', rulesetId: 'lotus-blood-flow', storage: null, now: () => 1, monotonic: () => 1,
+      enabled: true, matchId: 'm1', rulesetId: 'congyang', storage: null, now: () => 1, monotonic: () => 1,
       onError: (detail) => errors.push(detail),
     })
     recorder.beginMatch({ ...matchInput, seatControl: [...matchInput.seatControl] })
@@ -374,7 +374,7 @@ describe('分析录制核心（P0）', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
     const configs = await storage.readConfigs('m1') as Array<{ rulesVersion?: string }>
     expect(configs).toHaveLength(1)
-    expect(configs[0].rulesVersion).toBe('lotus-blood-flow-v1')
+    expect(configs[0].rulesVersion).toBe('congyang-v1')
   })
 
   it('并发 flush 串行化：不会出现序号冲突（真实浏览器实测过 sequence-occupied）', async () => {

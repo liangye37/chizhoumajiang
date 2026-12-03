@@ -132,7 +132,7 @@ export function createSnapshotReconciler({
     )
     state.wall.value = snapshot.wall ?? []
     state.wallHeadDrawn.value = snapshot.headDrawn ?? 0
-    state.rulesetId.value = snapshot.rulesetId ?? 'lotus-classic'
+    state.rulesetId.value = snapshot.rulesetId ?? 'congyang'
     state.secondDice.value = snapshot.secondDice ?? snapshot.dice ?? [1, 1]
     state.flipTile.value = snapshot.flipTile ?? null
     state.jokerTiles.value = snapshot.jokerTiles ?? []

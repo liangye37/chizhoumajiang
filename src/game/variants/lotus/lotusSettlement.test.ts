@@ -203,4 +203,39 @@ describe('天地胡收付（10 番 · 每家 底分×10）', () => {
     // 庄家（同时是点炮者）只付 1000，没有 ×2。
     expect(state.players.map(({ score }) => score)).toEqual([0, 4000, 0, 0])
   })
+
+  it('胡牌者自身的明/暗杠在胡牌结算时计入最终得分加倍，他家杠牌不计', async () => {
+    const { state, scheduled, settlement } = setupSettlement()
+    // 闲家 1 有 1 个明杠 + 1 个暗杠（2 副露），手牌 8 张成平胡；庄家 0 也有 1 个暗杠但不应计入闲家 1。
+    state.players[0].melds = [{ type: 'angang', tile: 'p9', tiles: ['p9', 'p9', 'p9', 'p9'] }]
+    state.players[1].melds = [
+      { type: 'gang', tile: 'm9', from: 0, tiles: ['m9', 'm9', 'm9', 'm9'] },
+      { type: 'angang', tile: 's9', tiles: ['s9', 's9', 's9', 's9'] },
+    ]
+    const winnerHand: GamePlayer['hand'] = ['m2', 'm3', 'm4', 'p2', 'p3', 'p4', 'east', 'east']
+    state.players[1].hand = [...winnerHand]
+    state.players[1].drawnTileIndex = winnerHand.length - 1
+
+    const settlementWithMelds = createLotusSettlement({
+      state,
+      clearTimers: vi.fn(),
+      later: (callback, delay) => { scheduled.push({ callback, delay }); return scheduled.length },
+      playSound: vi.fn(),
+      showTableAction: vi.fn(),
+      structuralMeldCount: (seat) => state.players[seat].melds.length,
+      getRoundLabel: () => '东一局',
+    })
+    void settlement
+
+    settlementWithMelds.endGame(1, { selfDraw: true, winHand: [...winnerHand], winTile: 'east' })
+    await runToSettled(scheduled)
+
+    // 闲家自摸平胡基础 total = 800（×2 自摸），叠加 1 明杠(+1) + 1 暗杠(+2) → ×4，最终 3200 分、总倍数 ×8。
+    expect(state.result.value).toMatchObject({
+      multiplier: 8,
+      totalWon: 3200,
+    })
+    expect(state.result.value?.details?.at(-1)).toEqual({ label: '杠牌(明1暗1)', multiplier: 4 })
+    expect(state.players.map(({ score }) => score)).toEqual([-600, 4200, 200, 200])
+  })
 })

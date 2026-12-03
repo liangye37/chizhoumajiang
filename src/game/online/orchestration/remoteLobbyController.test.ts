@@ -49,7 +49,7 @@ describe('remoteLobbyController', () => {
     controller.createRoom()
     expect(actions.createRoom).not.toHaveBeenCalled()
     runPending()
-  expect(actions.createRoom).toHaveBeenCalledWith('hanchan', 4, 'lotus-classic')
+  expect(actions.createRoom).toHaveBeenCalledWith('hanchan', 4, 'congyang')
   })
 
   it('blocks duplicate leave/close operations while one is in flight', async () => {

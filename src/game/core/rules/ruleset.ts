@@ -61,6 +61,11 @@ export interface WinScoreFlags {
   kongBloom: boolean
   tianhu: boolean
   dihu: boolean
+  paofengSuccess?: boolean
+  diceKongWin?: boolean
+  straightKongWin?: boolean
+  exposedKongCount?: number
+  concealedKongCount?: number
 }
 
 export interface FanResult {
@@ -83,7 +88,7 @@ export type KongType = 'discard' | 'concealed' | 'added'
 
 export interface WinFlowConfig {
   /** Current game behavior is one winner per round. */
-  mode: 'single-win' | 'blood-battle' | 'blood-flow'
+  mode: 'single-win' | 'multi-win'
   /** Future modes can continue the round after a player wins. */
   continueAfterWin: boolean
   /** Future modes can settle more than one winner from the same discard. */
@@ -146,7 +151,7 @@ export interface RuleSet {
   readonly extension?: {
     /** Optional future pattern providers, evaluated after the base hand shape. */
     patternProviders?: readonly unknown[]
-    /** Optional future blood-battle/blood-flow settlement hooks. */
+    /** Optional future multi-win settlement hooks. */
     settlementHooks?: readonly unknown[]
   }
 }

@@ -110,7 +110,7 @@ export function createRemoteLobbyController(options: RemoteLobbyControllerOption
     if (!name) return
     options.nickname.value = name
     void options.guardEntry(() => void options.actions.createRoom(
-      options.selectedMatch.value, 4, options.selectedRule?.value ?? 'lotus-classic',
+      options.selectedMatch.value, 4, options.selectedRule?.value ?? 'congyang',
       llmEnabled,
     ))
   }

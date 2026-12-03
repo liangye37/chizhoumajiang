@@ -36,10 +36,10 @@ describe('seat winds', () => {
 
 describe('green discard tile layout', () => {
   it('places green discards beside each seat hand in 4-per-row orientation', () => {
-    expect(greenDiscardTileLayout(0, 0)).toEqual({ x: 7.6, z: 9.2, rotation: 0 })
-    expect(greenDiscardTileLayout(0, 1).x).toBeCloseTo(8.38)
-    expect(greenDiscardTileLayout(1, 0)).toEqual({ x: 9.6, z: -6.4, rotation: Math.PI / 2 })
-    expect(greenDiscardTileLayout(2, 0)).toEqual({ x: -5.8, z: -9.6, rotation: Math.PI })
-    expect(greenDiscardTileLayout(3, 0)).toEqual({ x: -9.6, z: 6.4, rotation: -Math.PI / 2 })
+    expect(greenDiscardTileLayout(0, 0)).toEqual({ x: 7.1, z: 9.05, rotation: 0 })
+    expect(greenDiscardTileLayout(0, 1).x).toBeCloseTo(7.82)
+    expect(greenDiscardTileLayout(1, 0)).toEqual({ x: 9.3, z: -9.9, rotation: Math.PI / 2 })
+    expect(greenDiscardTileLayout(2, 0)).toEqual({ x: -7.1, z: -9.95, rotation: Math.PI })
+    expect(greenDiscardTileLayout(3, 0)).toEqual({ x: -9.3, z: 6.6, rotation: -Math.PI / 2 })
   })
 })

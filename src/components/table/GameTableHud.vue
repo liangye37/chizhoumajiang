@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import MahjongTile from '../MahjongTile.vue'
 import PlayerSeat from '../PlayerSeat.vue'
 import TableActionCue from './TableActionCue.vue'
@@ -13,14 +13,6 @@ import { TILE_TYPES, tileName } from '../../game/core/rules/tiles'
 import type { ActionPrompt, Announcement, DealAnimation, GamePhase, LastDiscard, OpeningStage, RoundResult, WaitInfo, WinEffect } from '../../game/core/contracts/gamePort'
 import type { GamePlayer, ScoreFlowEvent, TableActionEvent, TileType, WinPresentation } from '../../game/core/contracts/types'
 import type { TableThemeName } from './three/tableTheme'
-import type { BloodFlowTableState } from '../../game/variants/lotus/bloodFlow/types'
-import BloodFlowSettlementHost from '../settlement/BloodFlowSettlementHost.vue'
-import BloodFlowWinPresentation from './BloodFlowWinPresentation.vue'
-import { BloodFlowPresentationDirector } from '../../game/variants/lotus/bloodFlow/presentationDirector'
-import type { BloodFlowCue } from '../../game/variants/lotus/bloodFlow/presentation'
-import { bloodFlowImpactProfile } from '../../theme/bloodFlowPresentation'
-import { useEffectPlayer } from '../../game/core/presentation/useAudio'
-import { createKongWeatherTimeline, kongWeatherSound, type KongWeatherCue } from '../../game/core/presentation/kongWeather'
 import { createTableLoadRetryController } from './tableLoadRetry'
 import { animeAvatarForPlayer } from '../../game/core/presentation/animeAvatarPresentation'
 import { displayImageSrc } from '../../game/core/presentation/imagePreload'
@@ -72,25 +64,30 @@ interface Props {
   userDiscardWaits: WaitInfo | null
   userKongs: TileType[]
   userHasWindKong: boolean
+  userCanGreenDraw?: boolean
   userCanPaofeng?: boolean
+  userCanRollDice?: boolean
+  userCanStraightKong?: boolean
   /** 多人联机模式：显示托管开关按钮 */
   autoPlayEnabled?: boolean
   /** 当前是否已开启托管（联机自动出牌/过牌） */
   autoPlay?: boolean
-  rulesetId?: 'congyang' | 'lotus-classic' | 'lotus-legacy' | 'lotus-blood-flow'
-  bloodFlow?: BloodFlowTableState | null
   /** 联机（房间）对局：结算页的「退出本场」与暂离文案只在这种模式下有意义。 */
   online?: boolean
   secondDice?: [number, number]
-  /** 本局癞子集合（莲花麻将翻精），未传按白板癞子处理 */
+  /** 本局钻牌（癞子）集合，未传按白板癞子处理 */
   jokerTiles?: TileType[]
   wildcardTiles?: TileType[]
-  /** 莲花麻将翻出的指示牌（精） */
+  /** 本局翻出的指示牌（翻钻） */
   flipTile?: TileType | null
-  /** 3D 牌山断点（莲花麻将由开局计算），未传按骰子计算 */
+  /** 3D 牌山断点（开局计算），未传按骰子计算 */
   wallBreakIndex?: number
-  /** 翻精所在物理墩（0..67），供 3D 在牌山上翻出指示牌 */
+  /** 翻钻所在物理墩（0..67），供 3D 在牌山上翻出指示牌 */
   flipStack?: number
+  /** 翻钻墩底张是否已被掷色子翻走（true 时 3D 指示牌落地） */
+  flipBottomTaken?: boolean
+  /** 剩余牌墙各张的物理张位（0..135），供 3D 精确扣除掷色子翻走的牌 */
+  wallSlots?: number[]
   /** AI 大模型吐槽气泡：key=座位绝对索引，value=最近一条（展示层自管理过期） */
   llmBubbles?: Record<number, { text: string; id: number; persistent?: boolean }>
   chatBubbles?: Record<number, TableChatBubble>
@@ -100,7 +97,7 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  tingHintEnabled: true,
+  tingHintEnabled: false,
 })
 const userAnimeStyle = computed(() => props.themeName === 'llmAnime'
   ? { '--anime-accent': animeCharacterAccent(props.user.characterId) }
@@ -117,60 +114,18 @@ const emit = defineEmits<{
   gang: [tile: TileType]
   hu: []
   windKong: []
+  greenDraw: []
   paofeng: []
+  rollDice: []
+  straightKong: []
   toggleAutoPlay: []
   nextRound: []
   returnToLobby: []
   leaveMatch: []
 }>()
 
-const settlementHost = ref<InstanceType<typeof BloodFlowSettlementHost>|null>(null)
-const settlementVisible = ref(false)
-const pileMedia = window.matchMedia('(max-width: 900px), (max-height: 500px)')
-const compactPiles = ref(pileMedia.matches)
-const resizePiles = () => { compactPiles.value = pileMedia.matches }
-pileMedia.addEventListener('change', resizePiles)
-onBeforeUnmount(() => pileMedia.removeEventListener('change', resizePiles))
-// 听牌面板列数要随可用宽度连续变化（手机横竖屏切换不触发上面的媒体查询变化事件）。
-const viewportWidth = ref(window.innerWidth)
-const resizeViewport = () => { viewportWidth.value = window.innerWidth }
-window.addEventListener('resize', resizeViewport)
-onBeforeUnmount(() => window.removeEventListener('resize', resizeViewport))
-const compactBloodFlowEffects = computed(() => compactPiles.value || new URLSearchParams(window.location.search).get('quality') === 'low')
-const presentationDirector=new BloodFlowPresentationDirector(import.meta.env.DEV?Number(new URLSearchParams(window.location.search).get('motionScale'))||1:1)
-const effectPlayer=useEffectPlayer(),playedImpacts=new Set<string>()
-const tableHudElement=ref<HTMLElement|null>(null), ownDrawScreen=shallowRef<{sourceId:string;x:number;y:number}|null>(null)
-const bloodFlowHidden=shallowRef<readonly string[]>([])
-const bloodFlowCue=shallowRef<BloodFlowCue|null>(null), presentationNow=ref(0), presentationBusy=ref(false)
-// 血流：结算快照与最后一批胡/杠 cue 同帧到达，若直接跟随 revealHands，手牌会在胡牌演出
-// 开始前就全部亮出（服务端在 engine.result 时下发三家手牌）。这里按演出闸门延后亮牌，
-// 与经典结算时间线「特效播完 → 亮牌」同口径；非血流玩法不受影响。
-const tableRevealHands=computed(()=>props.bloodFlow?props.revealHands&&!presentationBusy.value:props.revealHands)
-let presentationFrame=0
-function advancePresentation(now:number){
-  presentationFrame=0;presentationNow.value=now;bloodFlowCue.value=presentationDirector.tick(now);presentationBusy.value=presentationDirector.busy
-  const hidden=presentationDirector.hiddenRecordIds(now)
-  if(hidden.join('|')!==bloodFlowHidden.value.join('|'))bloodFlowHidden.value=hidden
-  const cue=bloodFlowCue.value
-  if(cue?.kind==='win'&&now>=cue.startedAt+cue.phaseMarks.impact&&!playedImpacts.has(cue.id)){
-    playedImpacts.add(cue.id);effectPlayer?.('hu_effect_sound.mp3',bloodFlowImpactProfile(props.themeName,cue.tier,cue.compact).effectVolume)
-  }
-  if(presentationBusy.value)presentationFrame=requestAnimationFrame(advancePresentation)
-}
-watch(()=>[props.bloodFlow?.batches.map(b=>b.batchId).join('|'),props.bloodFlow?.kongEvents?.map(k=>k.id).join('|'),props.bloodFlow?.presentationKey,props.bloodFlow?.roundId,props.themeName],()=>{
-  presentationDirector.sync(props.bloodFlow?.batches??[],`${props.themeName}/${props.bloodFlow?.roundId}/${props.bloodFlow?.presentationKey}`,performance.now(),props.bloodFlow?.kongEvents,props.themeName)
-  if(presentationFrame)cancelAnimationFrame(presentationFrame)
-  advancePresentation(performance.now())
-},{immediate:true})
-onBeforeUnmount(()=>{cancelAnimationFrame(presentationFrame);presentationDirector.reset()})
-watch(()=>[props.bloodFlow?.sourceEvent?.id,props.user.drawnTileIndex,props.user.hand.length],async()=>{
-  await nextTick()
-  const source=props.bloodFlow?.sourceEvent
-  const tile=tableHudElement.value?.querySelector('.hand-tile-slot.drawn'),canvas=tableHudElement.value?.querySelector('canvas')
-  if(!source||source.kind!=='draw'||source.seat!==props.user.seat||!tile||!canvas){ownDrawScreen.value=null;return}
-  const b=tile.getBoundingClientRect(),c=canvas.getBoundingClientRect()
-  if(c.width&&c.height)ownDrawScreen.value={sourceId:source.id,x:(b.x+b.width/2-c.x)/c.width,y:(b.y+b.height/2-c.y)/c.height}
-},{immediate:true,flush:'post'})
+const tableHudElement = ref<HTMLElement | null>(null)
+const tableRevealHands = computed(() => props.revealHands)
 
 async function handleTableReady() {
   tableLoadRetry.succeed()
@@ -226,45 +181,15 @@ const actionCueLabEvent = computed<TableActionEvent | null>(() => (
     ? { id: actionCueLabId.value, type: actionCueLabType.value, actorIndex: actionCueLabActor.value, sourceIndex: null, tile: 'p5', meldIndex: -1 }
     : null
 ))
-// Blood-flow batches own their winner cues. Ordinary wins still need the DOM
-// cue while winEffect runs: Three.js only draws the tile/light, not the portrait.
-// Remote win_effect can arrive before table_action, so it must not hide the cue.
-const presentedTableActionEvent = computed(() => {
-  const event = props.tableActionEvent ?? actionCueLabEvent.value
-  return props.bloodFlow && event && winActionTypes.has(event.type) ? null : event
-})
-const kongWeatherCues = shallowRef<readonly KongWeatherCue[]>([])
-const kongWeatherTimeline = createKongWeatherTimeline(cue => effectPlayer?.(kongWeatherSound(cue.kind), .28))
-watch(() => `${props.themeName}/${props.user.seat}/${props.roundLabel}/${props.bloodFlow?.roundId}/${props.bloodFlow?.presentationKey}`, () => {
-  kongWeatherTimeline.reset()
-  kongWeatherCues.value = []
-}, { immediate: true })
-watch([
-  () => presentedTableActionEvent.value,
-  () => props.players.map(player => player.melds.map(meld => `${meld.type}:${meld.added}:${meld.pending}`).join(',')).join('|'),
-  () => bloodFlowCue.value?.id,
-], () => {
-  let event = props.bloodFlow ? null : presentedTableActionEvent.value
-  // Blood-flow's director already suppresses snapshot history and sequences
-  // completed kongs with wins. Consume that cue, avoiding a second weather play.
-  const kong = props.bloodFlow && bloodFlowCue.value?.kind === 'kong' ? bloodFlowCue.value.kongEvents[0] : null
-  if (kong) event = { id: kong.sequence, actorIndex: (kong.actor - props.user.seat + 4) % 4,
-    type: ({ discard: 'discard-gang', added: 'added-gang', concealed: 'concealed-gang', wind: 'wind-kong' } as const)[kong.kongKind],
-    sourceIndex: null, tile: 'east', meldIndex: -1 }
-  // Ledger entries represent completed kongs, so there is no pending meld to gate.
-  kongWeatherCues.value = [...kongWeatherTimeline.sync(event, props.players, performance.now(),
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches, Boolean(kong))]
-}, { immediate: true })
-const presentedLlmBubbles = computed(() => props.bloodFlow
-  ? ['llm','llmAnime'].includes(props.themeName)?props.bloodFlow.roundResult?(settlementVisible.value?undefined:props.bloodFlow.roundBubbles):props.bloodFlow.actionBubbles:undefined
-  : bubbleLabEnabled
+const presentedTableActionEvent = computed(() => props.tableActionEvent ?? actionCueLabEvent.value)
+const presentedLlmBubbles = computed(() => bubbleLabEnabled
   ? {
       ...props.llmBubbles,
       1: { id: -101, text: '这牌打得真有意思。', persistent: true },
       3: { id: -103, text: '这一张先打掉。', persistent: true },
     }
   : props.llmBubbles)
-const presentedScoreFlowEvent = computed<ScoreFlowEvent | null>(() => props.bloodFlow?null:props.scoreFlowEvent ?? (scoreFlowLabEnabled
+const presentedScoreFlowEvent = computed<ScoreFlowEvent | null>(() => props.scoreFlowEvent ?? (scoreFlowLabEnabled
   ? { id: -1, deltas: [{ playerIndex: 0, amount: 800 }, { playerIndex: 1, amount: -800 }] }
   : null))
 const userNicknameOpen = ref(false)
@@ -315,9 +240,9 @@ onBeforeUnmount(() => {
     delete actionCueLabWindow.__setTableActionCueLab
   }
 })
-// 移动端翻精指示牌折叠为小徽章，点击展开二骰/精牌说明（桌面端始终完整显示）。
+// 移动端翻钻指示牌折叠为小徽章，点击展开二骰/钻牌说明（桌面端始终完整显示）。
 const flipOpen = ref(false)
-// 每局翻精牌变化时复位折叠状态，避免跨局残留展开。
+// 每局翻钻牌变化时复位折叠状态，避免跨局残留展开。
 watch(() => props.flipTile, () => { flipOpen.value = false })
 const touchStarts = new Map<number, { index: number; x: number; y: number; startedAt: number }>()
 let lastTouchTap = { index: -1, time: 0 }
@@ -333,38 +258,15 @@ const hoveredWaits = computed(() => hoveredDiscard.value
   ? props.userTingOptions.find((option) => option.discard === hoveredDiscard.value) ?? null
   : null)
 const activeWaits = computed(() => hoveredWaits.value || props.userDiscardWaits
-  || (props.selectedIndex < 0 && (props.bloodFlow || !props.isUserTurn) ? props.userCurrentWaits : null))
-const bloodFlowWaitTiles = computed(() => (activeWaits.value?.tiles ?? []).map(item => {
-  const scores = activeWaits.value?.discard ? props.bloodFlow?.discardWaitScores?.[activeWaits.value.discard] : props.bloodFlow?.waits
-  const score = scores?.find(wait => wait.tile === item.tile)
-  return { ...item, multiplier: (score?.selfDraw ?? score?.discard)?.finalMultiplier ?? null }
-}))
-// 听牌面板一行最多 9 张。面板是收缩宽度容器，列数算多了超出部分会被
-// .blood-flow-waiting-tip 的 overflow-x: hidden 静默裁掉，所以窄屏按「面板可用宽度 ÷ 单张牌宽」
-// 自动降列：可用宽度取 .waiting-tip 的 max-width（min(620px, 82vw)）减左右内边距，再留 12px
-// 余量吸收各主题字号差异；单张牌宽与间距取下方 .blood-flow-wait-* 里的常态一档。
-const bloodFlowWaitColumns = computed(() => {
-  const tileCount = bloodFlowWaitTiles.value.length
-  if (!tileCount) return 1
-  const compact = compactPiles.value, gap = compact ? 10 : 14
-  const available = Math.min(620, viewportWidth.value * .82) - 38
-  const fit = Math.floor((available + gap) / ((compact ? 30 : 44) + gap))
-  return Math.max(1, Math.min(9, tileCount, fit))
-})
+  || (props.selectedIndex < 0 && !props.isUserTurn ? props.userCurrentWaits : null))
 // 托管开关：仅多人联机模式显示；结算/亮相/回大厅等阶段隐藏，其余对局时段（含他人回合）常驻可切换。
 const showAutoPlay = computed(() => Boolean(props.autoPlayEnabled)
   && !['lobby', 'win-effect', 'revealing', 'settled', 'finished'].includes(props.phase))
 // 操作按钮行与倒计时同行：任一方可见时整行出现。
 const showTurnRow = computed(() => Boolean(props.actionPrompt || props.isUserTurn))
 const tingDiscardTiles = computed(() => new Set(props.userTingOptions.map((option) => option.discard)))
-function isTingDiscard(index: number, tile: TileType) {
+function isTingDiscard(_index: number, tile: TileType) {
   return props.isUserTurn && tingDiscardTiles.value.has(tile)
-    && (!props.bloodFlow?.seats[props.user.seat].locked || index === userDrawnIndex.value)
-}
-/** 自摸窗口的改张建议牌（AI 同源计算；抢杠/点炮窗口 bloodFlow.reformHint 恒为 null）。 */
-function isReformDiscard(index: number, tile: TileType) {
-  const hint = props.bloodFlow?.reformHint
-  return Boolean(hint && tile === hint.discard && !props.bloodFlow?.seats[props.user.seat].locked)
 }
 const displayedUserHand = computed(() => {
   if (props.winPresentation?.winnerIndex !== 0) return props.user.hand
@@ -485,7 +387,7 @@ function finishTileGesture(index: number, event: PointerEvent) {
     suppressTileClickUntil = performance.now() + 500
     lastTouchTap = { index: -1, time: 0 }
     hoveredDiscard.value = null
-    if (!props.bloodFlow?.seats[props.user.seat].locked || index === props.user.drawnTileIndex) emit('discard', index)
+    emit('discard', index)
   }
 }
 
@@ -495,7 +397,6 @@ function cancelTileGesture(event: PointerEvent) {
 
 function handleTileActivation(index: number, event?: PointerEvent) {
   if (!props.isUserTurn) return
-  if (props.bloodFlow?.seats[props.user.seat].locked && index !== props.user.drawnTileIndex) return
   const now = performance.now()
   if (now < suppressTileClickUntil) return
   const isTouch = event?.pointerType === 'touch' || event?.pointerType === 'pen' || !usesFinePointer()
@@ -553,7 +454,6 @@ function onAvatarError(entry: GamePlayer) {
   <div
     ref="tableHudElement"
     class="game-table-hud"
-    :class="{ 'blood-flow-table': Boolean(bloodFlow) }"
     :data-table-theme="themeName"
     :data-phase="phase"
     :data-opening-stage="openingStage ?? ''"
@@ -589,28 +489,15 @@ function onAvatarError(entry: GamePlayer) {
       :win-effect="winEffect" :win-presentation="winPresentation" :deal-animation="dealAnimation"
       :opening-stage="openingStage" :dice-values="diceValues" :dealer-index="dealer" :dice-thrower-index="diceThrowerIndex"
       :table-action-event="tableActionEvent"
-      :kong-weather="kongWeatherCues"
       :wall-break-index="wallBreakIndex"
       :flip-tile="flipTile"
       :flip-stack="flipStack"
+      :flip-bottom-taken="flipBottomTaken"
+      :wall-slots="wallSlots"
       :ting-hint-enabled="tingHintEnabled"
-      :blood-flow-batches="bloodFlow?.batches"
-      :blood-flow-compact="compactPiles"
-      :blood-flow-presentation-key="bloodFlow?.presentationKey"
-      :blood-flow-cue="bloodFlowCue"
-      :blood-flow-hidden-records="bloodFlowHidden"
-      :blood-flow-source-event="bloodFlow?.sourceEvent"
-      :blood-flow-own-draw="ownDrawScreen"
       @ready="handleTableReady"
       @load-error="handleTableLoadError"
     />
-    <template v-if="bloodFlow">
-      <BloodFlowWinPresentation :cue="bloodFlowCue" :now="presentationNow" :players="players" :theme-name="themeName" :local-seat="user.seat" :compact="compactBloodFlowEffects" />
-      <BloodFlowSettlementHost ref="settlementHost" :state="bloodFlow" :players="players" :local-seat="user.seat" :theme-name="themeName"
-        :presentation-busy="presentationBusy" :online="online === true"
-        :match-finished="matchFinished" :round-label="roundLabel" @visible-change="settlementVisible=$event"
-        @next-round="$emit('nextRound')" @return-to-lobby="$emit('returnToLobby')" @leave-match="$emit('leaveMatch')" />
-    </template>
     <Transition name="table-loading">
       <div
         v-if="!tableReady" class="table-loading" :class="{ 'has-error': tableLoadError }"
@@ -635,18 +522,13 @@ function onAvatarError(entry: GamePlayer) {
         aria-label="翻钻与钻牌"
       >
         <div class="flip-indicator-head">
-          <span>{{ bloodFlow ? '精' : '翻钻' }}</span>
-          <template v-if="bloodFlow">
-            <MahjongTile v-for="tile in jokerTiles" :key="tile" :tile="tile" :joker-tiles="jokerTiles" :theme-name="themeName" small disabled />
-          </template>
-          <template v-else>
-            <MahjongTile :tile="flipTile" :joker-tiles="jokerTiles" :wildcard-tiles="wildcardTiles" :replace-red-with-joker="tingHintEnabled" :theme-name="themeName" small disabled />
-            <em>{{ tileName(flipTile) }}</em>
-            <template v-if="jokerTiles?.length">
-              <span class="flip-joker-label">钻牌</span>
-              <MahjongTile v-for="tile in jokerTiles" :key="tile" :tile="tile" :joker-tiles="jokerTiles" :wildcard-tiles="wildcardTiles" :replace-red-with-joker="tingHintEnabled" :theme-name="themeName" small disabled />
-              <em>{{ jokerTiles.map(tileName).join('、') }}</em>
-            </template>
+          <span>翻钻</span>
+          <MahjongTile :tile="flipTile" :joker-tiles="jokerTiles" :wildcard-tiles="wildcardTiles" :replace-red-with-joker="tingHintEnabled" :theme-name="themeName" small disabled />
+          <em>{{ tileName(flipTile) }}</em>
+          <template v-if="jokerTiles?.length">
+            <span class="flip-joker-label">钻牌</span>
+            <MahjongTile v-for="tile in jokerTiles" :key="tile" :tile="tile" :joker-tiles="jokerTiles" :wildcard-tiles="wildcardTiles" :replace-red-with-joker="tingHintEnabled" :theme-name="themeName" small disabled />
+            <em>{{ jokerTiles.map(tileName).join('、') }}</em>
           </template>
         </div>
       </div>
@@ -662,13 +544,7 @@ function onAvatarError(entry: GamePlayer) {
       :theme-name="themeName"
       :bubble="chatBubbles?.[player.seat] ?? presentedLlmBubbles?.[index + 1]"
       :quick-chat-bubble="Boolean(chatBubbles?.[player.seat])"
-    >
-      <template v-if="bloodFlow" #footer>
-        <button type="button" class="blood-flow-pile-badge" :class="`win-count-${seatPosition[index + 1]}`" :data-pile-seat="player.seat"
-          :aria-label="`${player.name}，胡${bloodFlow.seats[player.seat].winCount}次，查看流水`"
-          @click="settlementHost?.showDetails(player.seat)">胡 {{ bloodFlow.seats[player.seat].winCount }}次</button>
-      </template>
-    </PlayerSeat>
+    />
 
     <div ref="userIdentity" class="user-identity" :data-table-seat="user.seat" :class="{ active: currentPlayer === 0, 'action-active': tableActionEvent?.actorIndex === 0, 'nickname-open': userNicknameOpen, 'beside-hand': identityBesideHand }" :style="userAnimeStyle">
       <span v-if="dealer === 0" class="dealer-badge">庄</span>
@@ -681,9 +557,6 @@ function onAvatarError(entry: GamePlayer) {
       <Transition name="nickname-reveal">
         <div v-if="userNicknameOpen" class="nickname-popover user-nickname-popover" role="status" aria-live="polite">{{ user.name }}</div>
       </Transition>
-      <button v-if="bloodFlow" type="button" class="blood-flow-pile-badge win-count-bottom" :data-pile-seat="user.seat"
-        :aria-label="`${user.name}，胡${bloodFlow.seats[user.seat].winCount}次，查看流水`"
-        @click="settlementHost?.showDetails(user.seat)">胡 {{ bloodFlow.seats[user.seat].winCount }}次</button>
       <Transition name="llm-bubble">
         <div
           v-if="userBubble"
@@ -722,52 +595,46 @@ function onAvatarError(entry: GamePlayer) {
       <div ref="handRack" class="hand-rack" :class="{ playable: isUserTurn, dealing: phase === 'dealing', 'has-melds': user.melds.length }">
         <div
           v-for="entry in displayedHandEntries" :key="`${entry.tile}-${entry.realIndex}`" class="hand-tile-slot"
-          :class="{ drawn: entry.isDrawn, 'ting-discard': isTingDiscard(entry.realIndex, entry.tile), 'reform-discard': isReformDiscard(entry.realIndex, entry.tile) }"
+          :class="{ drawn: entry.isDrawn, 'ting-discard': isTingDiscard(entry.realIndex, entry.tile) }"
           @mouseenter="previewDesktopWaits(entry.tile, entry.realIndex)" @mouseleave="clearDesktopWaits"
           @pointerdown.stop="beginTileGesture(entry.realIndex, $event)" @pointerup.stop="finishTileGesture(entry.realIndex, $event)" @pointercancel="cancelTileGesture"
         >
           <span class="hand-hit-area" aria-hidden="true"></span>
-          <span v-if="tingHintEnabled && isTingDiscard(entry.realIndex, entry.tile) && !isReformDiscard(entry.realIndex, entry.tile)" class="ting-arrow" aria-hidden="true"></span>
-          <span v-if="tingHintEnabled && isReformDiscard(entry.realIndex, entry.tile)" class="ting-arrow reform-arrow" aria-hidden="true"></span>
-          <span v-if="isReformDiscard(entry.realIndex, entry.tile)" class="reform-badge" aria-hidden="true">改</span>
-          <MahjongTile :tile="entry.tile" :joker-tiles="jokerTiles" :wildcard-tiles="wildcardTiles" :replace-red-with-joker="tingHintEnabled" :theme-name="themeName" :selected="selectedIndex === entry.realIndex" :drawn="entry.isDrawn" :disabled="!isUserTurn || Boolean(bloodFlow?.seats[user.seat].locked && entry.realIndex !== userDrawnIndex)" @choose="handleTileActivation(entry.realIndex, $event)" />
+          <span v-if="tingHintEnabled && isTingDiscard(entry.realIndex, entry.tile)" class="ting-arrow" aria-hidden="true"></span>
+          <MahjongTile :tile="entry.tile" :joker-tiles="jokerTiles" :wildcard-tiles="wildcardTiles" :replace-red-with-joker="tingHintEnabled" :theme-name="themeName" :selected="selectedIndex === entry.realIndex" :drawn="entry.isDrawn" :disabled="!isUserTurn" @choose="handleTileActivation(entry.realIndex, $event)" />
         </div>
       </div>
     </section>
 
     <div v-if="showTurnRow || showAutoPlay || canInteract" class="table-controls" :class="{ 'kong-picker-open': kongPickerOpen || chiPickerOpen }">
       <div v-if="showTurnRow" class="turn-action-row">
-        <div v-if="tingHintEnabled && bloodFlow?.reformHint && userCanHu" class="blood-flow-reform-tip" data-reform-hint="1" :title="`改张收益估算 +${bloodFlow.reformHint.gain} 点`">
-          <b>改张</b><span>打出</span><b class="reform-tile">{{ tileName(bloodFlow.reformHint.discard) }}</b>
-          <span v-if="bloodFlow.reformHint.reason === 'any-wait'">→ 癞子单吊·任意听（此后每巡可胡）</span>
-          <span v-else>→ 听口更宽、收益更高</span>
-        </div>
         <div class="action-bar">
           <template v-if="actionPrompt?.type === 'claim'">
             <button v-if="actionPrompt.canHu" class="action action-badge action-hu hu" data-action-role="major" @click="$emit('hu')"><b>胡</b></button>
-            <button v-if="!bloodFlow?.seats[user.seat].locked && actionPrompt.canPeng" class="action action-badge action-peng primary" data-action-role="primary" @click="$emit('peng')"><b>碰</b></button>
+            <button v-if="actionPrompt.canPeng" class="action action-badge action-peng primary" data-action-role="primary" @click="$emit('peng')"><b>碰</b></button>
             <button v-if="actionPrompt.canGang" class="action action-badge action-gang primary" data-action-role="primary" @click="$emit('gangFromDiscard')"><b>杠</b></button>
-            <button v-if="!bloodFlow?.seats[user.seat].locked && actionPrompt.chiOptions?.length" class="action action-badge action-chi primary" data-action-role="primary" @click="toggleChiPicker"><b>吃</b></button>
-            <button v-if="!bloodFlow || !bloodFlow.seats[user.seat].locked || (actionPrompt.canGang && !actionPrompt.canHu)" class="action action-badge action-pass pass" data-action-role="danger" @click="$emit('pass')"><b>过</b></button>
+            <button v-if="actionPrompt.chiOptions?.length" class="action action-badge action-chi primary" data-action-role="primary" @click="toggleChiPicker"><b>吃</b></button>
+            <button class="action action-badge action-pass pass" data-action-role="danger" @click="$emit('pass')"><b>过</b></button>
           </template>
           <template v-else-if="actionPrompt?.type === 'response'">
-            <button v-if="!bloodFlow?.seats[user.seat].locked && actionPrompt.canPeng" class="action action-badge action-peng primary" data-action-role="primary" @click="$emit('peng')"><b>碰</b></button>
+            <button v-if="actionPrompt.canPeng" class="action action-badge action-peng primary" data-action-role="primary" @click="$emit('peng')"><b>碰</b></button>
             <button v-if="actionPrompt.canGang" class="action action-badge action-gang primary" data-action-role="primary" @click="$emit('gangFromDiscard')"><b>杠</b></button>
-            <button v-if="!bloodFlow?.seats[user.seat].locked && actionPrompt.chiOptions?.length" class="action action-badge action-chi primary" data-action-role="primary" @click="toggleChiPicker"><b>吃</b></button>
+            <button v-if="actionPrompt.chiOptions?.length" class="action action-badge action-chi primary" data-action-role="primary" @click="toggleChiPicker"><b>吃</b></button>
             <button v-if="actionPrompt.canHu" class="action action-badge action-hu hu" data-action-role="major" @click="$emit('hu')"><b>胡</b></button>
-            <button v-if="!bloodFlow || !bloodFlow.seats[user.seat].locked || (actionPrompt.canGang && !actionPrompt.canHu)" class="action action-badge action-pass pass" data-action-role="danger" @click="$emit('pass')"><b>过</b></button>
+            <button class="action action-badge action-pass pass" data-action-role="danger" @click="$emit('pass')"><b>过</b></button>
           </template>
           <template v-else-if="actionPrompt?.type === 'rob' || actionPrompt?.type === 'hu'">
             <button class="action action-badge action-hu hu" data-action-role="major" @click="$emit('hu')"><b>胡</b></button>
-            <button v-if="!bloodFlow || !bloodFlow.seats[user.seat].locked" class="action action-badge action-pass pass" data-action-role="danger" @click="$emit('pass')"><b>过</b></button>
+            <button class="action action-badge action-pass pass" data-action-role="danger" @click="$emit('pass')"><b>过</b></button>
           </template>
           <template v-else-if="actionPrompt?.type === 'chi'">
             <button class="action action-badge action-chi primary" data-action-role="primary" @click="toggleChiPicker"><b>吃</b></button>
-            <button v-if="!bloodFlow || !bloodFlow.seats[user.seat].locked" class="action action-badge action-pass pass" data-action-role="danger" @click="$emit('pass')"><b>过</b></button>
+            <button class="action action-badge action-pass pass" data-action-role="danger" @click="$emit('pass')"><b>过</b></button>
           </template>
           <template v-else>
             <button v-if="userKongs.length" class="action action-badge action-gang primary" :class="{ 'action-wide': kongPickerOpen }" data-action-role="primary" @click="toggleKongPicker"><b>{{ kongPickerOpen ? '取消' : '杠' }}</b></button>
             <button v-if="userHasWindKong" class="action action-badge action-gang action-wide primary" data-action-role="primary" @click="$emit('windKong')"><b>风杠</b></button>
+            <button v-if="userCanGreenDraw" class="action action-badge action-green-draw action-wide primary" data-action-role="primary" @click="$emit('greenDraw')"><b>发财</b></button>
             <button v-if="userCanPaofeng" class="action action-badge action-paofeng action-wide primary" data-action-role="major" @click="$emit('paofeng')">
               <svg class="action-badge-icon" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M3 9h11.5a3 3 0 1 0-2.6-4.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
@@ -775,6 +642,20 @@ function onAvatarError(entry: GamePlayer) {
                 <path d="M5 18h6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".78" />
               </svg>
               <b>跑风</b>
+            </button>
+            <button v-if="userCanRollDice" class="action action-badge action-roll-dice action-wide primary" data-action-role="major" @click="$emit('rollDice')">
+              <svg class="action-badge-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4" y="4" width="16" height="16" rx="3.2" fill="none" stroke="currentColor" stroke-width="2" />
+                <circle cx="9" cy="9" r="1.4" fill="currentColor" />
+                <circle cx="15" cy="9" r="1.4" fill="currentColor" />
+                <circle cx="12" cy="12" r="1.4" fill="currentColor" />
+                <circle cx="9" cy="15" r="1.4" fill="currentColor" />
+                <circle cx="15" cy="15" r="1.4" fill="currentColor" />
+              </svg>
+              <b>掷色子</b>
+            </button>
+            <button v-if="userCanStraightKong" class="action action-badge action-straight-kong action-wide hu" data-action-role="major" @click="$emit('straightKong')">
+              <b>直杠</b>
             </button>
             <button v-if="userCanHu" class="action action-badge action-hu hu" data-action-role="major" @click="$emit('hu')"><b>胡</b></button>
           </template>
@@ -790,16 +671,8 @@ function onAvatarError(entry: GamePlayer) {
         <TableInteractionControls v-if="canInteract && sendInteraction" :send="sendInteraction" />
       </div>
     </div>
-    <div v-if="tingHintEnabled && activeWaits" class="waiting-tip compact-waiting-tip" :class="{ 'blood-flow-waiting-tip': bloodFlow }">
-      <div v-if="bloodFlow" class="blood-flow-wait-grid" :style="{ '--bf-wait-cols': bloodFlowWaitColumns, gridTemplateColumns: `repeat(${bloodFlowWaitColumns}, minmax(0, 1fr))` }">
-        <div v-for="item in bloodFlowWaitTiles" :key="item.tile" class="blood-flow-wait-tile" :class="{ exhausted: item.remaining === 0 }"
-          :aria-label="`${tileName(item.tile)}，自摸预估${item.multiplier ?? '未知'}倍，剩余${item.remaining}张`">
-          <MahjongTile :tile="item.tile" :joker-tiles="jokerTiles" :wildcard-tiles="wildcardTiles" :theme-name="themeName" small disabled />
-          <span class="wait-multiplier">{{ item.multiplier ?? '—' }}倍</span>
-          <span class="wait-remaining">{{ item.remaining }}张</span>
-        </div>
-      </div>
-      <template v-else-if="activeWaits.any"><strong>听任意</strong><em v-if="rulesetId === 'congyang' || rulesetId === 'lotus-legacy'">仅自摸</em><em>{{ activeWaits.remaining }}张</em></template>
+    <div v-if="tingHintEnabled && activeWaits" class="waiting-tip compact-waiting-tip">
+      <template v-if="activeWaits.any"><strong>听任意</strong><em>仅自摸</em><em>{{ activeWaits.remaining }}张</em></template>
       <template v-else><div class="waiting-tiles"><div v-for="item in activeWaits.tiles" :key="item.tile"><MahjongTile :tile="item.tile" :joker-tiles="jokerTiles" :wildcard-tiles="wildcardTiles" :replace-red-with-joker="tingHintEnabled" :theme-name="themeName" small disabled /><small>{{ item.remaining }}张</small></div></div></template>
     </div>
 
@@ -825,59 +698,12 @@ function onAvatarError(entry: GamePlayer) {
 
 <style scoped>
 .game-table-hud { display: contents; }
-/* 自摸窗口改张提示（血流）：一行小字，主按钮行之前。 */
-.blood-flow-reform-tip { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid color-mix(in srgb, #4cc9f0 55%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--theme-panel) 88%, transparent); color: var(--theme-text); font-size: 12px; line-height: 1.3; max-width: min(52vw, 460px); }
-.blood-flow-reform-tip b { color: #7adcff; }
-.blood-flow-reform-tip .reform-tile { color: var(--theme-positive, #9be6c6); }
-.hand-tile-slot.reform-discard .ting-arrow.reform-arrow { background: linear-gradient(135deg, #bdf3ff 0 13%, #4cc9f0 42%, #2a9dcc 100%); filter: drop-shadow(0 2px 1px rgba(0, 45, 74, .75)) drop-shadow(0 0 5px rgba(76, 201, 240, .6)); }
-.reform-badge { position: absolute; z-index: 5; top: -16px; right: -4px; min-width: 17px; padding: 0 3px; border-radius: 8px; background: #2a9dcc; color: #eafcff; font-size: 11px; font-weight: 800; line-height: 15px; text-align: center; box-shadow: 0 2px 4px #0008; pointer-events: none; }
-@container (max-width: 900px) or (max-height: 500px) {
-  .blood-flow-reform-tip { font-size: 10px; padding: 3px 7px; max-width: 62vw; }
-  .reform-badge { top: -13px; min-width: 14px; font-size: 9px; line-height: 13px; }
-}
 @media (hover: none) and (pointer: coarse) and (orientation: landscape),
        (orientation: landscape) and (max-width: 1024px) and (max-height: 460px) {
   .turn-action-row { position: relative; }
-  .blood-flow-reform-tip {
-    position: absolute;
-    right: 0;
-    bottom: calc(100% + 6px);
-    width: max-content;
-  }
-}
-/* .waiting-tip 用 left: 50% + translateX(-50%) 居中，绝对定位的收缩宽度上限因此是「容器的一半」：
-   9 张听牌会被这个上限挤扁（30px 的牌塞进 20px 的列）。血流面板改为左右都为 0 的自动外边距居中，
-   可用宽度回到整屏，列数再由 bloodFlowWaitColumns 收窄。 */
-.blood-flow-waiting-tip { left: 0; right: 0; width: fit-content; margin-inline: auto; transform: none; max-height: min(320px, 55vh); align-items: flex-start; overflow-y: auto; overflow-x: hidden; box-sizing: border-box; }
-/* 列数由 bloodFlowWaitColumns 决定（--bf-wait-cols），面板宽度/牌宽/间距在这里声明，
-   供下面的牌宽收敛公式复用：--bf-wait-panel 取 .waiting-tip 的 max-width。 */
-.blood-flow-wait-grid { --bf-wait-panel: min(620px, 82cqw); --bf-wait-pad: 26px; --bf-wait-gap: 14px; --bf-wait-tile-cap: 44px; display: grid; gap: 12px 14px; grid-template-columns: repeat(var(--bf-wait-cols, 1), minmax(0, 1fr)); }
-.blood-flow-wait-tile { display: grid; justify-items: center; align-content: start; font-size: 13px; line-height: 1.3; font-variant-numeric: tabular-nums; }
-/* 牌宽先取常态 44px，超出面板可用宽度时按列数收敛，窄屏/异常字号下也不会横向裁切。 */
-.blood-flow-wait-tile .mahjong-tile.small { --tile-width: min(var(--bf-wait-tile-cap), calc((var(--bf-wait-panel) - var(--bf-wait-pad) - (var(--bf-wait-cols, 1) - 1) * var(--bf-wait-gap)) / var(--bf-wait-cols, 1))); margin-bottom: 4px; }
-.wait-multiplier { color: var(--theme-accent-text); font-weight: 800; }
-.wait-remaining { color: var(--theme-text); }
-.blood-flow-wait-tile.exhausted { opacity: .5; }
-@container (max-width: 900px) or (max-height: 500px) {
-  .blood-flow-wait-grid { gap: 8px 10px; --bf-wait-pad: 14px; --bf-wait-gap: 10px; --bf-wait-tile-cap: 30px; }
-  .blood-flow-wait-tile { font-size: 11px; }
-  .blood-flow-wait-tile .mahjong-tile.small { margin-bottom: 2px; }
-}
-.blood-flow-pile-badge { position: relative; display: block; flex-shrink: 0; max-width: 100%; min-height: 24px; padding: 3px 7px; margin-top: 2px; border: 1px solid color-mix(in srgb, var(--theme-accent) 40%, transparent); border-radius: 5px; background: color-mix(in srgb, var(--theme-accent) 10%, transparent); color: var(--theme-text); font-size: 12px; font-weight: 700; line-height: 1.2; white-space: nowrap; cursor: pointer; }
-.blood-flow-pile-badge { pointer-events: auto; background: var(--theme-panel); }
-.blood-flow-pile-badge:hover { border-color: var(--theme-accent); }
-.blood-flow-pile-badge:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 2px; }
-@container (max-width: 900px) or (max-height: 500px) {
-  .blood-flow-pile-badge { font-size: 10px; padding: 3px 4px; min-height: 22px; }
-  .blood-flow-pile-badge { position: absolute; top: 4px; right: calc(100% + 4px); margin: 0; max-width: none; }
-  .win-count-left, .win-count-bottom { left: calc(100% + 4px); right: auto; }
-  .win-count-right { top: auto; bottom: 4px; }
-  .blood-flow-table .hand-rack :deep(.mahjong-tile) { --tile-width: clamp(24px, 5.2vw, 40px); }
-  .blood-flow-table .hand-tile-slot { min-width: 0; }
-  .blood-flow-table .hand-rack:not(.has-melds) { justify-content: center; padding-left: 0; padding-right: 0; }
 }
 
-/* 莲花麻将翻精指示牌（桌面右上角；桌面端始终完整显示） */
+/* 翻钻指示牌（桌面右上角；桌面端始终完整显示） */
 .flip-indicator {
   position: absolute;
   top: max(5%, calc(var(--safe-top) + var(--topbar-height) + var(--hud-gap)));
@@ -941,8 +767,8 @@ function onAvatarError(entry: GamePlayer) {
   font-weight: 800;
 }
 
-/* 移动端（窄屏/矮屏）：翻精指示牌折叠为一行小徽章，不遮挡任何座位；
-   点击徽章展开二骰/精牌说明（.flip-open），再点收起。 */
+/* 移动端（窄屏/矮屏）：翻钻指示牌折叠为一行小徽章，不遮挡任何座位；
+   点击徽章展开二骰/钻牌说明（.flip-open），再点收起。 */
 @media (hover: none) and (pointer: coarse) and (orientation: landscape),
        (orientation: landscape) and (max-width: 1024px) and (max-height: 460px) {
   .flip-indicator {
@@ -975,7 +801,7 @@ function onAvatarError(entry: GamePlayer) {
   .joker-guide div { max-width: 150px; white-space: normal; }
 }
 
-/* 平板（≥1024×768）：翻精指示牌回到桌面「常显完整卡片、不折叠」 */
+/* 平板（≥1024×768）：翻钻指示牌回到桌面「常显完整卡片、不折叠」 */
 @container (min-width: 1024px) and (min-height: 768px) {
   .flip-indicator {
     top: max(5%, calc(var(--safe-top) + var(--topbar-height) + var(--hud-gap)));
@@ -998,11 +824,6 @@ function onAvatarError(entry: GamePlayer) {
 }
 
 .chi-option-tiles { display: inline-flex; gap: 2px; margin-left: 4px; vertical-align: middle; }
-.blood-flow-table .flip-indicator-body { display: none; }
-.blood-flow-table .flip-open .flip-indicator-body { display: grid; }
-.blood-flow-table .flip-chevron { display: block; width: 5px; height: 5px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(45deg); margin: 0 3px 3px; }
-.blood-flow-table .flip-open .flip-chevron { transform: rotate(225deg); }
-.blood-flow-table .flip-indicator-head > .mahjong-tile.small { --tile-width: 24px; }
 .chi-action { gap: 2px; }
 .chi-picker-options { align-items: stretch; }
 .chi-picker-option {

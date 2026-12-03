@@ -9,7 +9,7 @@ import type { ReplayMatch, ReplayRound, ReplayStep } from './types'
 const MATCH: ReplayMatch = {
   id: 'player-test',
   schemaVersion: 1,
-  rulesetId: 'lotus-classic',
+  rulesetId: 'congyang',
   rulesetName: '莲花广麻',
   matchType: 'east',
   matchName: '东风场',

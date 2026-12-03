@@ -40,6 +40,8 @@ export interface OpeningTimelineState {
   jokerTiles: RefLike<TileType[]>
   wildcardTiles: RefLike<TileType[]>
   flipStack: RefLike<number | null>
+  flipBottomTaken?: RefLike<boolean>
+  wallSlots?: RefLike<number[]>
   openingStack: RefLike<number | null>
   wallBreakIndex: RefLike<number>
   diceThrowerIndex: RefLike<number>
@@ -205,10 +207,11 @@ export function createOpeningTimeline({
     console.log(`[client] opening capture 成功: round=${snapshot.round} honba=${snapshot.honba} phase=${snapshot.phase} running=${running} gateActive=${gateActive}`)
     // 立即填充座位骨架（players 非空 → GameTableHud/3D 场景挂载），
     // 让骰子 presenter 在开局动画开始前就绪；手牌留空由发牌动画填充。
-    const wallTotal = snapshot.rulesetId === 'lotus-legacy' ? WALL_TOTAL - 2 : WALL_TOTAL
-    // 开局最初是完整立墙：莲花麻将可摸牌数组虽已排除翻精墩，但 3D 会用
-    // flipStack 补回该墩的上下两张占位牌。LCD 也应先显示 136，等 flip 阶段
-    // 真正翻出指示牌时才变为 134，不能一进牌桌就提前少两张。
+    const isFlipWall = snapshot.rulesetId === 'lotus-legacy' || snapshot.rulesetId === 'congyang'
+    const wallTotal = isFlipWall ? WALL_TOTAL - 1 : WALL_TOTAL
+    // 开局最初是完整立墙：莲花麻将可摸牌数组仅排除翻出的顶层指示牌（底张留在牌墙内），
+    // 3D 会在翻精前用 flipStack 补回该墩顶层占位牌。LCD 也应先显示 136，等 flip 阶段
+    // 真正翻出指示牌时才变为 135，不能一进牌桌就提前少张。
     state.wallCount.value = WALL_TOTAL
     const snapshotWall = snapshot.wall ?? []
     const placeholders = Math.max(0, wallTotal - snapshotWall.length)
@@ -323,6 +326,8 @@ export function createOpeningTimeline({
       state.jokerTiles.value = []
       state.wildcardTiles.value = []
       state.flipStack.value = startMessage.flipStack ?? null
+      if (state.flipBottomTaken) state.flipBottomTaken.value = false
+      if (state.wallSlots) state.wallSlots.value = []
       state.openingStack.value = null
       state.wallBreakIndex.value = 0
       state.players.forEach((player) => {
@@ -357,8 +362,11 @@ export function createOpeningTimeline({
       state.openingStage.value = 'flip'
       state.flipTile.value = flipTileValue
       state.flipStack.value = flipStackValue
-      state.wallCount.value = openingSnapshot?.rulesetId === 'lotus-legacy'
-        ? WALL_TOTAL - 2
+      state.wallCount.value = (
+        openingSnapshot?.rulesetId === 'lotus-legacy'
+        || openingSnapshot?.rulesetId === 'congyang'
+      )
+        ? WALL_TOTAL - 1
         : WALL_TOTAL
       const jokers = openingSnapshot?.jokerTiles ?? []
       if (flipTileValue) {

@@ -256,7 +256,7 @@ test('Phase 9 五主题场次、玩法与大模型配置表面均取得当前主
     await page.locator('.game-settings button').nth(1).click()
     await expect(dialogSurface).toHaveAttribute('data-table-theme', theme)
     await expect(page.locator('.lobby-dialog')).toBeVisible()
-    await expect(page.locator('.rule-picker-options')).toContainText('莲花广麻')
+    await expect(page.locator('.rule-picker-options')).toContainText('池州麻将')
     await expect(page.locator('.view-rules-link')).toBeVisible()
     await page.waitForTimeout(350)
     await page.screenshot({ path: `${evidenceRoot}/lobby/${theme}-rule-dialog-1366x768.png` })

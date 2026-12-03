@@ -36,6 +36,8 @@ export type RoundResultPresentationKind =
   | 'dihu'
   | 'paofeng'
   | 'caught-paofeng'
+  | 'dice-kong'
+  | 'straight-kong'
 
 export interface RoundResultPresentation {
   kind: RoundResultPresentationKind
@@ -52,6 +54,8 @@ const ROUND_RESULT_PRESENTATIONS: Record<RoundResultPresentationKind, RoundResul
   dihu: { kind: 'dihu', label: '地胡', strength: 'climax' },
   paofeng: { kind: 'paofeng', label: '跑风成功', strength: 'climax' },
   'caught-paofeng': { kind: 'caught-paofeng', label: '捉跑风', strength: 'climax' },
+  'dice-kong': { kind: 'dice-kong', label: '掷色子', strength: 'climax' },
+  'straight-kong': { kind: 'straight-kong', label: '直杠', strength: 'climax' },
 }
 
 export function resolveRoundResultPresentation(result: RoundResult | null | undefined): RoundResultPresentation {

@@ -144,7 +144,7 @@ function isDice(value: unknown): value is [number, number] {
 function isSnapshot(message: JsonObject): boolean {
   return isString(message.roomId)
     && isString(message.mode) && MATCH_TYPES.has(message.mode)
-    && isOptional(message.rulesetId, (value) => value === 'lotus-classic' || value === 'lotus-legacy')
+    && isOptional(message.rulesetId, (value) => value === 'lotus-classic' || value === 'lotus-legacy' || value === 'congyang')
     && isString(message.phase) && GAME_PHASES.has(message.phase as GamePhase)
     && isNumber(message.round) && isNumber(message.dealer) && isNumber(message.honba)
     && isOptional(message.dice, isDice)
@@ -186,7 +186,7 @@ export function decodeServerMessage(raw: unknown): ServerMessage | null {
       case 'rejoin_ok':
         return isNumber(raw.seat) && isBoolean(raw.rejoin) && isString(raw.roomId)
           && isString(raw.mode) && MATCH_TYPES.has(raw.mode)
-          && isOptional(raw.rulesetId, (value) => value === 'lotus-classic' || value === 'lotus-legacy')
+          && isOptional(raw.rulesetId, (value) => value === 'lotus-classic' || value === 'lotus-legacy' || value === 'congyang')
           && isString(raw.nickname) && isString(raw.rejoinCode)
           && isOptional(raw.theme, (value): value is string => isString(value) && TABLE_THEMES.has(value))
       case 'rejoin_err':
@@ -199,6 +199,10 @@ export function decodeServerMessage(raw: unknown): ServerMessage | null {
           && isOptional(raw.ctx.jokers, (item): item is TileType[] => isArrayOf(item, isTile))
           && isOptional(raw.ctx.canHu, isBoolean)
           && isOptional(raw.ctx.canWindKong, isBoolean)
+          && isOptional(raw.ctx.canGreenDraw, isBoolean)
+          && isOptional(raw.ctx.canPaofeng, isBoolean)
+          && isOptional(raw.ctx.canRollDice, isBoolean)
+          && isOptional(raw.ctx.canStraightKong, isBoolean)
           && isOptional(raw.ctx.turnOrigin, isString)
       case 'claim_request':
         return isObject(raw.ctx) && isArrayOf(raw.ctx.hand, isTile)

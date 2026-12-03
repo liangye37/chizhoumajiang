@@ -26,7 +26,8 @@ import {
   type LotusTurnContext,
 } from '../variants/lotus/lotusControllers'
 import { decideRobKong as lotusDecideRobKong } from '../variants/lotus/lotusAi'
-import { LOTUS_RULESET, type ChiMeld } from '../variants/lotus/lotusRules'
+import { canUseGreenDraw, LOTUS_RULESET, windKong as lotusWindKong, type ChiMeld } from '../variants/lotus/lotusRules'
+import { DEAD_WALL_TILES } from '../variants/lotus/lotusWall'
 import { hasReadyDiscard, projectKongBloom } from '../variants/lotus/kongProjection'
 import { decideRobKong as coreDecideRobKong } from '../core/controllers/ai'
 import { DEFAULT_RULESET } from '../core/rules/ruleset'
@@ -56,7 +57,7 @@ export interface LlmControllerStats {
   thinkingRequests?: number
   /** 命中统一触发器后从关闭/低强度升级的请求数。 */
   enhancedReasoningRequests?: number
-  /** ε-容忍约束跳过的窗口数（血流 LLM 座；未启用 ε 时恒为 0）。 */
+  /** ε-容忍约束跳过的窗口数（LLM 座位；未启用 ε 时恒为 0）。 */
   gateSkips?: number
 }
 
@@ -68,8 +69,7 @@ export function createLlmStats(): LlmControllerStats {
 }
 
 /**
- * 一次真实模型请求的开始（分析记录接缝，见
- * docs/blood-flow/design/analysis-two-variants-work-agreement.md §5）。
+ * 一次真实模型请求的开始（分析记录接缝）。
  *
  * 只在**真的发出了请求**时触发：没有候选、候选只有一个（被短路成本地策略）时不触发 ——
  * 没有发生的请求不能记成一次尝试。不传钩子时这条路径一个分支都不进。
@@ -83,7 +83,7 @@ export interface LlmDecisionRequestHookInput {
    * 本次请求所属的**引擎侧**窗口标识：就是请求内容里逐字带来的 `requestId`
    * （经典本地引擎为 `${kind}-${seat}-${请求序号}`，见 core/controllers/llmContext.ts）。
    *
-   * ⚠️ 它**不是**分析侧的窗口号。分析侧各玩法自己计数（血流 `${roundId}/window/${version}`、
+   * ⚠️ 它**不是**分析侧的窗口号。分析侧各玩法自己计数（`${roundId}/window/${version}`、
    * 广麻与翻精癞子 `${roundId}/window/${N}`），两套编号不要混用。接 sink 的推荐做法：
    * 由包在控制器外面的那一层记录"该座位当前打开的窗口"，钩子触发时用 `seat` 找到在飞的那个窗口，
    * 再把 `attemptStarted({ decisionWindowId })` 指过去（这样也不依赖本字段的稳定性）。
@@ -156,7 +156,7 @@ export function decisionPromptTemplateId(ruleCode: string, style: string): strin
   return `decision-prompt/${DECISION_PROMPT_TEMPLATE_VERSION}/${ruleCode}/${style}`
 }
 
-/** 窗口内稳定 ID（与血流 `legalActionId` 同一口径：`${windowId}/${下标}`）。 */
+/** 窗口内稳定 ID（与分析侧 `legalActionId` 同一口径：`${windowId}/${下标}`）。 */
 function analysisLegalActionId(windowId: string, index: number): string {
   return `${windowId}/${index}`
 }
@@ -424,7 +424,7 @@ export function isActionLegal(input: DecisionInput, action: CanonicalAction): bo
     return guaranteed || !hasReadyDiscard(hand, input.exposedMelds, jokers)
   }
   if (action.kind === 'wind-kong') {
-    if (input.ruleCode !== 'lotus-legacy' || !windKongInternal(hand)) return false
+    if (input.ruleCode !== 'lotus-legacy' || !lotusWindKong(hand, input.jokerTiles ?? [])) return false
     const jokers = input.jokerTiles ?? []
     const guaranteed = projectKongBloom({
       kind: 'wind-kong', hand, exposedMelds: input.exposedMelds,
@@ -442,12 +442,6 @@ export function isActionLegal(input: DecisionInput, action: CanonicalAction): bo
   if (action.kind === 'pass') return true
   // win 由引擎短路产生，不通过 LLM 候选：这里拒绝
   return false
-}
-
-function windKongInternal(hand: TileType[]): boolean {
-  // 莲花乱风杠：东南西北各 ≥1（精按自身风牌面使用）
-  const winds: TileType[] = ['east', 'south', 'west', 'north']
-  return winds.every((wind) => hand.includes(wind))
 }
 
 /** 上下文元数据最小形状（core/lotus/chi 三个上下文共读字段）。 */
@@ -585,8 +579,18 @@ export class LotusLlmController implements LotusController {
         jokers: ctx.jokers, visibleTiles: ctx.visibleTiles,
       }).guaranteedKongBloom) return { kind: 'wind-kong' }
     }
-    if (!ctx.skipDraw && LOTUS_RULESET.win.isWinningHand(ctx.hand, ctx.exposedMelds, { jokers: ctx.jokers })) {
+    if (!ctx.skipDraw && LOTUS_RULESET.win.isWinningHand(ctx.hand, ctx.exposedMelds, {
+      jokers: ctx.jokers,
+      jokerSubstitutes: ctx.wildcardTiles,
+    })) {
       return { kind: 'win' }
+    }
+    if (
+      (ctx.ruleset ?? LOTUS_RULESET).id === 'congyang'
+      && canUseGreenDraw(ctx.hand, ctx.jokers)
+      && (ctx.wallCount ?? Infinity) > DEAD_WALL_TILES
+    ) {
+      return { kind: 'green-draw' }
     }
     const action = await decideCanonical(this.config, {
       ruleCode: 'lotus-legacy',
@@ -611,11 +615,12 @@ export class LotusLlmController implements LotusController {
       jokers: ctx.jokers, tile: ctx.tile, visibleTiles: ctx.visibleTiles,
     }).guaranteedKongBloom) return { kind: 'gang' }
     // v1：点炮胡引擎短路（§3）
-    const ordinaryJokers = (ctx.jokers.includes(ctx.tile) || ctx.tile === 'white') ? [ctx.tile] : []
+    const substitutes: TileType[] = ctx.wildcardTiles?.length ? ctx.wildcardTiles : ['red']
+    const ordinaryJokers = (ctx.jokers.includes(ctx.tile) || substitutes.includes(ctx.tile)) ? [ctx.tile] : []
     return LOTUS_RULESET.win.isWinningHand(
       [...ctx.hand, ctx.tile],
       ctx.exposedMelds,
-      { jokers: ctx.jokers, ordinaryJokers, jokerSubstitutes: ['white'] },
+      { jokers: ctx.jokers, ordinaryJokers, jokerSubstitutes: substitutes },
     ) ? { kind: 'win' } : { kind: 'pass' }
   }
 

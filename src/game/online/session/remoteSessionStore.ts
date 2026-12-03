@@ -94,8 +94,8 @@ export function createRemoteSessionStore(
         // SDK 版（VibeHub）无 rejoinCode：房号重进，rejoinCode 允许空串。
         if (!session.roomId) return null
         if (session.mode !== 'east' && session.mode !== 'hanchan') return null
-        const rulesetId = session.rulesetId ?? 'lotus-classic'
-        if (rulesetId !== 'lotus-classic' && rulesetId !== 'lotus-legacy') return null
+        const rulesetId = session.rulesetId ?? 'congyang'
+        if (rulesetId !== 'congyang' && rulesetId !== 'lotus-legacy') return null
         // 旧会话失效：保存超过 2 小时（对局早已散场，房间大概率不存在）→ 清除并返回
         // null，刷新后不再自动重进旧房间号（重试一个不存在的房间毫无意义）。
         if (typeof session.savedAt === 'number' && now() - session.savedAt > SESSION_TTL_MS) {

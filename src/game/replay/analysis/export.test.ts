@@ -13,19 +13,17 @@ import type { ReplayMatch, ReplayRound } from '../types'
 // 4. 格式版本可读性：更高版本明确报"无法识别"，不按当前格式硬解。
 
 const match: ReplayMatch = {
-  id: 'm-1', rulesetId: 'lotus-blood-flow', rulesetName: '莲花麻将·血流', matchName: '东风场',
+  id: 'm-1', rulesetId: 'congyang', rulesetName: '池州麻将', matchName: '东风场',
   themeName: 'jade', gameMode: 'local', humanSeat: 0, roundCount: 1, status: 'finished',
   myRank: 1, startedAt: 1_700_000_000_000, endedAt: 1_700_000_100_000,
 } as ReplayMatch
 
 const round = { roundIndex: 0, steps: [] } as unknown as ReplayRound
 
-const config = { id: 'config/m-1/1', formatVersion: ANALYSIS_FORMAT_VERSION, rulesVersion: 'v1' }
-/**
- * 一条**内容完整**的血流口径复现数据（字段清单与 `openingFromReproduction` 对齐）。
- * P1 之后 `reproductionCapable` 按记录内容判定，所以"有 reproduction 记录"本身不再够用 ——
- * 这里的夹具必须真的带齐字段，否则测的就是"缺字段"那条分支。
- */
+const config = {
+  id: 'config/m-1/1', formatVersion: ANALYSIS_FORMAT_VERSION, rulesVersion: 'v1',
+  rules: { id: 'congyang', baseScore: 100 }, aiConfig: { mode: 'local' },
+}
 const reproduction = {
   roundIndex: 1, available: true,
   initialWall: ['m1'], initialHands: [[], [], [], []], dealer: 0, dealerDrawnIndex: 13,
@@ -34,8 +32,8 @@ const reproduction = {
 }
 const parts: AnalysisBlockPart[] = [
   { tag: 'config', value: config },
-  { tag: 'decisionState', value: { id: 'state/1' } },
-  { tag: 'decision', value: { id: 'decision/1', configId: 'config/m-1/1' } },
+  { tag: 'decisionState', value: { id: 'state/1', fingerprint: 'fp-1' } },
+  { tag: 'decision', value: { id: 'decision/1', matchId: 'm-1', configId: 'config/m-1/1' } },
   { tag: 'reproduction', value: reproduction },
 ]
 
@@ -62,30 +60,6 @@ describe('分析包导出（§9.2、§9.3、§9.5）', () => {
     expect(payload.match.summary).toBe('东4局 本家胡牌（本家）')
     expect(payload.replay.match.summary).toBe('东4局 本家胡牌（本家）')
     expect(stale.summary).toBe('东4局 本家点炮（本家）')
-  })
-
-  it('经典玩法的可复现不掩盖缺失的选择、来源和配置', () => {
-    const classicMatch: ReplayMatch = { ...match, rulesetId: 'lotus-classic', analysisRecorded: false }
-    const oldConfig = { ...config, rules: { id: 'lotus-classic' }, aiConfig: {}, seatControl: ['human', 'llm', 'llm', 'llm'] }
-    const classicParts: AnalysisBlockPart[] = [
-      { tag: 'config', value: oldConfig },
-      { tag: 'decisionState', value: { id: '1/window/1/1', legalActions: [{ id: '1/window/1/0', kind: 'discard', tile: 'm1', handIndex: 0 }] } },
-      { tag: 'decision', value: { id: 'decision/m-1/1/window/1/1', matchId: 'm-1', windowId: '1/window/1', seat: 1, configId: oldConfig.id, source: 'unknown', choice: { known: false } } },
-      { tag: 'reproduction', value: {
-        roundIndex: 1, available: true, variant: 'lotus-classic', ringWall: Array(136).fill('m1'),
-        dice: { first: [1, 2] }, dealer: 0, openingScores: [1000, 1000, 1000, 1000],
-        postDealHands: [[], [], [], []], wallBreakIndex: 0,
-        commands: [{ seat: 1, kind: 'discard', at: 0, windowId: '1/window/1', legalActionId: '1/window/1/0', handIndex: 0 }],
-      } },
-      { tag: 'settlement', value: { roundIndex: 1, kind: 'score-flow' } },
-      { tag: 'settlement', value: { roundIndex: 1, kind: 'self-draw' } },
-    ]
-    const payload = build({ match: classicMatch, parts: classicParts, configurations: [oldConfig] })
-    expect(payload.reproductionCapable).toBe(true)
-    expect(payload.completeness).toBe('partial')
-    expect(payload.manifest.missing.join(' ')).toContain('实际选择未写入决策记录')
-    expect(payload.manifest.missing.join(' ')).toContain('实际来源未知')
-    expect(payload.manifest.missing.join(' ')).toContain('逐笔分数流水与整局净分汇总重叠')
   })
 
   it('翻精玩法的旧包即使可复现，也标出决策和逐笔账本缺口', () => {
@@ -203,7 +177,7 @@ describe('分析包导出（§9.2、§9.3、§9.5）', () => {
 
   it('文件名与牌谱导出同风格且可区分（analysis- 前缀）', () => {
     const name = analysisExportFilename(match, 1_700_000_200_000)
-    expect(name).toMatch(/^analysis-lotus-blood-flow-\d{8}-\d{4}-[0-9a-z]{0,8}\.json$/)
+    expect(name).toMatch(/^analysis-congyang-\d{8}-\d{4}-[0-9a-z]{0,8}\.json$/)
   })
 
   it('格式版本：认当前版本；更高版本明确报无法识别而不是硬解（§9.5）', () => {

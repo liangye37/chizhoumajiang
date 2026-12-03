@@ -12,9 +12,9 @@ const props = withDefaults(defineProps<{
   disabled?: boolean
   small?: boolean
   themeName?: TileAssetTheme
-  /** 本局癞子集合；未传时按现行玩法「白板」高亮 */
+  /** 本局钻牌（癞子）集合；未传时按现行玩法「白板」高亮 */
   jokerTiles?: TileType[]
-  /** 可替代精牌的实体牌；不参与精牌排序。 */
+  /** 可替代钻牌的实体牌；不参与钻牌排序。 */
   wildcardTiles?: TileType[]
   /** 开启听牌提示时，将非真钻的红中直接替换为本局钻牌牌面并标「中」。 */
   replaceRedWithJoker?: boolean

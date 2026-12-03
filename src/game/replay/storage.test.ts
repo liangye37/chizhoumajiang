@@ -7,7 +7,7 @@ function makeMatch(id: string, startedAt: number): ReplayMatch {
   return {
     id,
     schemaVersion: 1,
-    rulesetId: 'lotus-classic',
+    rulesetId: 'congyang',
     rulesetName: '莲花广麻',
     matchType: 'east',
     matchName: '东风场',

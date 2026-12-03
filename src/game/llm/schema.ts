@@ -1,9 +1,8 @@
 // 规范请求/动作/特征类型 —— docs/llm-ai-design.md §2.1 / §6.4。
 // 只做类型与镜像映射（无副作用）；前后端共用同一形状，差异作为 golden fixture 比对失败。
 import type { TileType } from '../core/contracts/types'
-import type { BloodFlowWaitComparison } from './bloodFlowWaitComparison'
 
-/** 线协议规则 ID：只允许这两个值（后端内部 lianhua_guangma 只能经显式映射进入协议） */
+/** 线协议规则 ID */
 export type RuleCode = 'lotus-classic' | 'lotus-legacy'
 
 /** 决策类型：v1 只调用 turn/claim；discard_hu/rob_kong 保留在枚举以免遗漏控制器方法 */
@@ -38,17 +37,15 @@ export interface CandidateFeatures {
   risks: string[]
   /** Authoritative execution effect; passing on our draw does not choose a discard. */
   actionEffect?: string
-  /** Blood-flow source-specific standing waits before/after pass, chi or peng. */
-  waitComparison?: BloodFlowWaitComparison
   /** Pattern-ranking heuristic, not a probability-weighted forecast of income. */
   developmentPotential?: { score:number;scope:'heuristic-pattern-potential';basis:'drawn-tile-removed'|'current-hand' }
   /**
-   * 对手牌型（大牌）风险的公共信息估算（血流 / 莲花麻将；广麻无普通点炮，恒不出现）。
+   * 对手牌型（大牌）风险的公共信息估算（翻钻玩法；经典玩法无普通点炮，恒不出现）。
    * 档位版：tier 为全场最高风险档，payment 为按公开张数与档位折算的估算单次点炮赔付（点）。
    */
   opponentRisk?: { tier: Band; payment: number; signals: string[] }
   /**
-   * 血流 EV 策略注入（llmEvFeatures 开启时）：本地期望收益模型对候选的依据。
+   * EV 特征注入（llmEvFeatures 开启时）：本地期望收益模型对候选的依据。
    * 只是决策参考，真实计分以 currentWin 为准；台词不承担决策理由。
    */
   ev?: {

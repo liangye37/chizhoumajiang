@@ -49,7 +49,7 @@ function harness(sink?: Partial<ReplaySink>) {
       saveRound: (round) => { saved.rounds.push(round); return sink?.saveRound?.(round) },
     },
     meta: () => ({
-      rulesetId: 'lotus-classic',
+      rulesetId: 'congyang',
       rulesetName: '莲花广麻',
       themeName: 'jade',
       humanSeat: 0,

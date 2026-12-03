@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import type { TileType } from '../../core/contracts/types'
 import { createLocalGameState } from '../../core/local/localGameState'
+import type { LotusWallSlot } from './lotusWall'
 
 /** 莲花麻将胡牌结算选项（winHand 为含胡牌张的完整 14 张手牌，供番数判定）。 */
 export interface LotusEndGameOptions {
@@ -15,6 +16,8 @@ export interface LotusEndGameOptions {
   dihu?: boolean
   paofengSuccess?: boolean
   caughtPaofengSeat?: number
+  diceKongWin?: boolean
+  straightKongWin?: boolean
   sourceFrom?: number
 }
 
@@ -24,6 +27,8 @@ export function createLotusGameState() {
     ...base,
     /** 翻出的指示牌（精），桌面亮出 */
     flipTile: ref<TileType | null>(null),
+    /** 翻钻墩底张（掷色子数到翻钻墩时翻出此张；被翻走后置 null）。 */
+    flipBottomTile: ref<TileType | null>(null),
     /** 本局癞子集合（指示牌 + 同序下一张） */
     /** 实际精牌（翻精牌与顺序下一张）；白板翻精时白板也在集合内（作精替代任意牌）。 */
     jokerTiles: ref<TileType[]>([]),
@@ -31,6 +36,10 @@ export function createLotusGameState() {
     wildcardTiles: ref<TileType[]>(['red']),
     /** 3D 牌山断点（wall[0] 的物理张位） */
     wallBreakIndex: ref(0),
+    /** 开门起始物理墩（0..67），供掷色子按物理墩序从牌尾定位。 */
+    openingStack: ref<number | null>(null),
+    /** 与 wall 同步的物理槽位序列，保证中间翻走单张后其余物理墩位与层高准确。 */
+    wallSlots: ref<LotusWallSlot[]>([]),
     /** 翻精所在物理墩（0..67），供 3D 在牌山上翻出指示牌；翻精前为 null */
     flipStack: ref<number | null>(null),
     /** 第一次掷骰定出的翻精目标方（也是第二次掷骰的投掷者）；联机 round_start 据此
@@ -45,6 +54,10 @@ export function createLotusGameState() {
     roundFirstDiscard: ref(false),
     /** 当前正在“跑风”的玩家座位（无则为 null） */
     paofengSeat: ref<number | null>(null),
+    /** 已发动「掷色子」且翻出牌未胡、锁定进入全自动摸打的玩家座位列表。 */
+    diceLockedSeats: ref<number[]>([]),
+    /** 本回合是否禁止掷色子/直杠（如第 1 杠后或掷色子失败后使用发财补牌，仍须先出牌）。 */
+    turnForbidDice: ref(false),
   }
 }
 

@@ -301,5 +301,5 @@ export function vibeLlmWinLine(type: LlmWinType, style: LlmStyle, sequence = 0):
 }
 
 export function supportsVibeLlmRule(rule: RuleVariant): boolean {
-  return rule === 'lotus-classic' || rule === 'lotus-legacy'
+  return rule === 'congyang' || rule === 'lotus-legacy'
 }

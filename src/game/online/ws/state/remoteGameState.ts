@@ -46,7 +46,7 @@ export function createRemoteGameState(options: RemoteGameStateOptions = {}) {
   const llmEnabled = ref(false)
   const effectiveLlmEnabled = ref(false)
   const llmAvailable = ref(false)
-  const rulesetId = ref<RuleVariant>('lotus-classic')
+  const rulesetId = ref<RuleVariant>('congyang')
   const autoPlay = ref(options.autoPlay ?? autoPlayFromUrl())
   const storedSession = ref<StoredSession | null>(options.storedSession ?? null)
 
@@ -91,6 +91,10 @@ export function createRemoteGameState(options: RemoteGameStateOptions = {}) {
   const wallBreakIndex = ref(0)
   const turnCanHu = ref(false)
   const turnCanWindKong = ref(false)
+  const turnCanGreenDraw = ref(false)
+  const turnCanPaofeng = ref(false)
+  const turnCanRollDice = ref(false)
+  const turnCanStraightKong = ref(false)
 
   return {
     sessionStatus, sessionError, roomId, mySeat, nickname, rejoinCode, playerId,
@@ -103,7 +107,7 @@ export function createRemoteGameState(options: RemoteGameStateOptions = {}) {
     winningPlayerIndex, round, dealer, honba, matchType, matchFinished,
     dealAnimation, openingStage, diceValues, diceThrowerIndex, userDrewThisTurn, waitingNextRound,
     secondDice, flipTile, jokerTiles, wildcardTiles, flipStack, openingStack, wallBreakIndex,
-    turnCanHu, turnCanWindKong,
+    turnCanHu, turnCanWindKong, turnCanGreenDraw, turnCanPaofeng, turnCanRollDice, turnCanStraightKong,
   }
 }
 

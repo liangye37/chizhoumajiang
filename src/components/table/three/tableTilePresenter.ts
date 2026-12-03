@@ -8,11 +8,6 @@ import { splitWinningTile } from '../../../game/core/presentation/winEffect'
 import type { TableActionEvent, TileType } from '../../../game/core/contracts/types'
 import type { TileInstanceRenderer } from './tileInstanceRenderer'
 import type { ResolvedTableProps, TableTransform } from './tableRenderTypes'
-import { bloodFlowWinPiles } from './bloodFlowWinPile'
-import { prefersReducedMotion } from '../../../game/core/presentation/winEffect'
-import type { SourceTileEvent } from '../../../game/variants/lotus/bloodFlow/types'
-import type { BloodFlowCue } from '../../../game/variants/lotus/bloodFlow/presentation'
-import { sampleBloodFlowFlight, type FlightPose } from './bloodFlowTileFlight'
 import type { createStaticTableScene } from './staticTableScene'
 
 type TableScene = Pick<ReturnType<typeof createStaticTableScene>,
@@ -78,10 +73,8 @@ export function createTableTilePresenter(options: TableTilePresenterOptions) {
   let animatedDealSerial = -1
   let pendingDealAnimation = false
   let animatedFlipKey: string | null = null
-  const sourceTransforms=new Map<string,FlightPose>(),drawnTransforms=new Map<number,FlightPose>(),addedTransforms=new Map<string,FlightPose>()
-  const ownDrawScreens = new Map<string,{x:number;y:number}>()
-  let sourceEpoch=''
-  const flights:{recordId:string;sourceId:string;kind:SourceTileEvent['kind'];level:number;column:number;source:FlightPose;target:FlightPose;cue:BloodFlowCue;instance:ReturnType<TileInstanceRenderer['add']>;current:FlightPose}[]=[]
+  let animatedFlipDropKey: string | null = null
+  let sourceEpoch = ''
   let animatedDiscardId = -1
   let animatedTableActionId = -1
   let pendingTableActionAnimation: TableActionEvent | null = null
@@ -182,7 +175,6 @@ function addConcealedHand(playerIndex) {
       }
     }
     const pos = new THREE.Vector3(x, tileY, z + TILE_LAYER_Z)
-    if(index===drawnTileIndex)drawnTransforms.set(playerIndex,{x:pos.x,y:pos.y,z:pos.z,rotation:rotationY,tilt:props.revealHands?0:-Math.PI/2})
     // 暗手为背面朝玩家的立牌：makeHiddenTile 内部 body 绕 X 转 -90°，合批时折进实例矩阵。
     const quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotationY, 0))
     if (!props.revealHands) quat.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)))
@@ -233,9 +225,6 @@ function addDiscards(playerIndex) {
     const y = highlighted ? .48 : .28
     // 牌河保持原位（不与手牌一起向本家偏移）
     const pos = new THREE.Vector3(transform.x, y, transform.z + PLAY_AREA_OFFSET_Z)
-    const source=props.bloodFlowSourceEvent
-    if(highlighted&&source?.kind==='discard'&&(source.seat-(props.localSeat??0)+4)%4===playerIndex&&source.tile===tileName)
-      sourceTransforms.set(source.id,{x:pos.x,y:pos.y,z:pos.z,rotation:transform.rotation})
     const quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, transform.rotation, 0))
     // 最新一张弃牌：从手牌方向飞向牌河（带弧度 + 落地微弹），其余牌直接放置。
     const isNewDiscard = highlighted && props.lastDiscard?.id !== animatedDiscardId
@@ -415,10 +404,6 @@ function addMelds(playerIndex) {
       }
       trackOffset += tileSpan
     })
-    if(meld.type==='peng'&&sourcePlacement){
-      const offset=addedKongTileOffset(playerIndex,TILE_GAP_OFFSET)
-      addedTransforms.set(`${playerIndex}/${meld.tile}`,{x:sourcePlacement.x+offset.x,y:.28,z:sourcePlacement.z+offset.z+TILE_LAYER_Z,rotation:sourcePlacement.rotation})
-    }
     if (meld.added && sourcePlacement) {
       // 补杠牌与原横牌同样横摆，平放在它靠牌桌中心的一侧，形成 T/L 形。
       const addedOffset = addedKongTileOffset(playerIndex, TILE_GAP_OFFSET)
@@ -470,6 +455,12 @@ function resolveFlipStack() {
 
 // 牌山 head 位置 = 下一张要摸的牌所在处：wall[0] 经 wallHeadDrawn 沿环顺时针推进。
 function wallDrawHeadPos() {
+  if (props.wallSlots?.length && props.wallSlots.length === (props.wall?.length ?? 0)) {
+    const localSeat = ((props.localSeat ?? 0) % 4 + 4) % 4
+    const physical = ((props.wallSlots[0]! + localSeat * (WALL_TOTAL / 4)) % WALL_TOTAL + WALL_TOTAL) % WALL_TOTAL
+    const slot = wallStackSlot(Math.floor(physical / 2))
+    return { x: slot.x, z: slot.z }
+  }
   const headOffset = props.wallHeadDrawn ?? 0
   const breakIndex = resolveBreakIndex()
   if (props.flipStack != null) {
@@ -483,51 +474,54 @@ function wallDrawHeadPos() {
 }
 
 /**
- * 莲花麻将牌山张位映射：从 head 沿环推进 index 张，跳过翻精墩的 2 个物理张位，
- * 使翻精墩在环上留出空位（供指示牌翻出）。
+ * 莲花麻将牌山张位映射：从 head 沿环推进 index 张，仅跳过翻精墩顶层指示牌（flip * 2），
+ * 底层牌（flip * 2 + 1）留在牌墙中正常摸走。
  */
 function wallPhysicalIndex(index: number, head: number): number {
   const flip = resolveFlipStack()
   if (flip == null) return (head + index) % WALL_TOTAL
   const skipA = flip * 2
   let physical = head
-  while (physical === skipA || physical === skipA + 1) {
+  while (physical === skipA) {
     physical = (physical + 1) % WALL_TOTAL
   }
   for (let step = 0; step < index; step += 1) {
-    do { physical = (physical + 1) % WALL_TOTAL } while (physical === skipA || physical === skipA + 1)
+    do { physical = (physical + 1) % WALL_TOTAL } while (physical === skipA)
   }
   return physical
 }
 
 /** 精指示牌：翻出牌面朝上，图案面与牌墙顶层表面平齐（不凸起）。
- * 翻精墩底层牌仍保留显示（视觉上牌山完整）；翻精阶段（openingStage==='flip'）指示牌从墙内升起。 */
-function addFlipIndicator() {
+ * 翻精墩底层牌留在牌墙中可被正常摸走/补尾/掷色子翻走；底张被摸走后
+ * 底层牌背消失，指示牌平滑下落至牌桌表面（y=.28）。 */
+function addFlipIndicator(renderedFlipBottom: boolean, bottomMissingFromExplicitSlots: boolean) {
   const flipStack = resolveFlipStack()
   if (flipStack == null) return
   const slot = wallStackSlot(flipStack)
-  // 翻精墩底层牌保留在牌山上（背朝上，与周围牌墙一致）
+  const bottomTaken = Boolean(props.flipBottomTaken) || bottomMissingFromExplicitSlots
   const baseQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, slot.rotationY, 0))
   baseQuat.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI, 0, 0)))
-  addTableTile(new THREE.Vector3(slot.x, .41, slot.z), baseQuat, null)
+  // 底层牌由 addWall 随牌墙渲染；仅当墙体未覆盖该槽位且底张未被摸走时补绘牌背占位
+  if (!bottomTaken && !renderedFlipBottom) {
+    addTableTile(new THREE.Vector3(slot.x, .41, slot.z), baseQuat, null)
+  }
   // 顶层牌：翻精前背朝上占位（补足 136 张牌山），翻精后翻出指示牌（面朝上）
   const tile = props.flipTile
   if (!tile) {
-    addTableTile(new THREE.Vector3(slot.x, .88, slot.z), baseQuat, null)
+    if (!bottomTaken) addTableTile(new THREE.Vector3(slot.x, .88, slot.z), baseQuat, null)
     return
   }
-  // 指示牌翻出：牌面朝上。面朝上的 base/cap 偏移与背朝上的牌墙方向相反：
-  // 若沿用占位牌位置 y=.88，图案面顶面（y+.13+.17=1.18）会比牌墙顶层表面
-  // （0.88+.06+.11=1.05）凸出 0.13；降到 y=.75 使图案面顶面（.75+.30=1.05）
-  // 与牌墙第一层（顶层）平齐。
-  const pos = new THREE.Vector3(slot.x, .75, slot.z)
+  // 指示牌翻出：牌面朝上。有底层牌撑起时 y=.75（顶面与牌墙顶层平齐）；
+  // 底层牌被摸走后，指示牌直接落到牌桌表面 y=.28（与桌面明牌高度一致）。
+  const targetY = bottomTaken ? .28 : .75
+  const pos = new THREE.Vector3(slot.x, targetY, slot.z)
   const quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, slot.rotationY, 0))
   const motionKey = `flip:${flipStack}:${tile}`
-  const continuing = continuingDeals.get(motionKey)
-  if (props.openingStage === 'flip' && (animatedFlipKey !== motionKey || continuing)) {
+  const continuingFlip = continuingDeals.get(motionKey)
+  if (!bottomTaken && props.openingStage === 'flip' && (animatedFlipKey !== motionKey || continuingFlip)) {
     animatedFlipKey = motionKey
     // 从墙内（底层之下）升起，模拟「翻出来」
-    const origin = continuing?.origin ?? new THREE.Vector3(slot.x, .1, slot.z)
+    const origin = continuingFlip?.origin ?? new THREE.Vector3(slot.x, .1, slot.z)
     const inst = addTableTile(pos, quat, tile, 1, origin)
     dealTweens.push({
       motionKey,
@@ -537,38 +531,75 @@ function addFlipIndicator() {
       origin,
       target: pos.clone(),
       quat,
-      startedAt: continuing?.startedAt ?? performance.now(),
+      startedAt: continuingFlip?.startedAt ?? performance.now(),
       duration: 520,
     })
-  } else {
-    addTableTile(pos, quat, tile)
+    return
   }
+  const dropKey = `flip-drop:${flipStack}:${tile}`
+  const continuingDrop = continuingDeals.get(dropKey)
+  if (bottomTaken && (animatedFlipDropKey !== dropKey || continuingDrop)) {
+    animatedFlipDropKey = dropKey
+    const origin = continuingDrop?.origin ?? new THREE.Vector3(slot.x, .75, slot.z)
+    const inst = addTableTile(pos, quat, tile, 1, origin)
+    dealTweens.push({
+      motionKey: dropKey,
+      baseIndex: inst.baseIndex,
+      capIndex: inst.capIndex,
+      capMesh: inst.capMesh,
+      origin,
+      target: pos.clone(),
+      quat,
+      startedAt: continuingDrop?.startedAt ?? performance.now(),
+      duration: 260,
+    })
+    return
+  }
+  addTableTile(pos, quat, tile)
 }
 
 // 四边环状牌山（参考欢乐麻将）：wall[i] → 物理槽 (breakIndex + headOffset + i) % 136。
 // 每墩 2 张上下叠，牌径向放置（长边指向桌中心），X-180° 翻转让绿色牌背朝上。
 // headOffset = wallHeadDrawn（从牌头累计摸走的张数），使 head 顺时针推进（抓牌顺时针）；
 // 开杠/红中从牌尾补张（pop）不计入，因此牌尾端会正确地随之缩短。
-// 莲花麻将：翻精墩整体移出牌墙，牌墙张位跳过翻精墩，并在该墩翻出指示牌。
+// 莲花麻将：仅移出翻精墩顶层指示牌，底张留在牌墙中可摸走，并在该墩翻出指示牌。
 function addWall() {
   const tiles = props.wall || []
   if (!tiles.length) return
   const breakIndex = resolveBreakIndex()
   const headOffset = props.wallHeadDrawn ?? 0
   const hasFlip = props.flipStack != null
+  const flipStack = resolveFlipStack()
+  const explicitSlots = props.wallSlots && props.wallSlots.length === tiles.length
+    ? props.wallSlots
+    : null
+  const localSeat = ((props.localSeat ?? 0) % 4 + 4) % 4
+  const seatPhysicalOffset = localSeat * (WALL_TOTAL / 4)
+  let renderedFlipBottom = false
   tiles.forEach((_, index) => {
-    const { stackIndex, layer } = hasFlip
+    const { stackIndex, layer } = explicitSlots
       ? (() => {
-        const tailDrawn = Math.max(0, WALL_TOTAL - 2 - headOffset - tiles.length)
-        // 补走一张顶层牌后，同墩剩余的底层牌仍应留在原物理张位。
-        const physicalIndex = tailDrawn % 2 === 1 && index === tiles.length - 1 ? index + 1 : index
-        const physical = wallPhysicalIndex(headOffset + physicalIndex, breakIndex)
+        const physical = ((explicitSlots[index]! + seatPhysicalOffset) % WALL_TOTAL + WALL_TOTAL) % WALL_TOTAL
         return {
           stackIndex: Math.floor(physical / 2),
           layer: 1 - (physical % 2),
         }
       })()
-      : wallTilePlacement(index, (breakIndex + headOffset) % WALL_TOTAL, tiles.length, headOffset)
+      : hasFlip
+        ? (() => {
+          const tailDrawn = Math.max(0, WALL_TOTAL - 1 - headOffset - tiles.length)
+          // 补走一张顶层牌后，同墩剩余的底层牌仍应留在原物理张位。
+          const physicalIndex = tailDrawn % 2 === 1 && index === tiles.length - 1 ? index + 1 : index
+          const physical = wallPhysicalIndex(headOffset + physicalIndex, breakIndex)
+          return {
+            stackIndex: Math.floor(physical / 2),
+            layer: 1 - (physical % 2),
+          }
+        })()
+        : wallTilePlacement(index, (breakIndex + headOffset) % WALL_TOTAL, tiles.length, headOffset)
+    if (flipStack != null && stackIndex === flipStack && layer === 0) {
+      renderedFlipBottom = true
+    }
     const slot = wallStackSlot(stackIndex)
     const y = .41 + layer * .47
     const quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, slot.rotationY, 0))
@@ -576,7 +607,10 @@ function addWall() {
     quat.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI, 0, 0)))
     addTableTile(new THREE.Vector3(slot.x, y, slot.z), quat, null)
   })
-  addFlipIndicator()
+  const bottomMissingFromExplicitSlots = Boolean(
+    explicitSlots && props.flipStack != null && !explicitSlots.includes(props.flipStack * 2 + 1),
+  )
+  addFlipIndicator(renderedFlipBottom, bottomMissingFromExplicitSlots)
 }
 
 // 买马：胡牌后把 8 张马牌显示到赢家牌河里（续接在赢家弃牌河之后）。
@@ -612,34 +646,10 @@ function addHorses() {
   })
 }
 
-function sourcePose(source:SourceTileEvent):FlightPose {
-  // A new level can widen the public camera after the DOM draw tile was sampled.
-  // Reproject its screen origin with that same camera before starting the shared flight.
-  const screen = ownDrawScreens.get(source.id)
-  const projected = screen ? options.projectOwnDraw?.(screen) : null
-  if(projected) return {x:projected.x,y:projected.y,z:projected.z,rotation:0}
-  const cached=sourceTransforms.get(source.id)
-  if(cached)return cached
-  const seat=(source.seat-(props.localSeat??0)+4)%4
-  if(source.kind==='added-kong'){
-    const added=addedTransforms.get(`${seat}/${source.tile}`)
-    if(added)return {...added}
-  }
-  if(source.kind==='discard'){
-    const t=discardTransform(seat,props.players[seat]?.discards.length??0)
-    return {x:t.x,y:.28,z:t.z+PLAY_AREA_OFFSET_Z,rotation:t.rotation}
-  }
-  const drawn=drawnTransforms.get(seat)
-  if(seat!==0&&drawn)return {...drawn}
-  const p=discardSourcePos(seat)
-  return {x:seat===0?5.8:p.x,y:p.y,z:p.z,rotation:seat*Math.PI/2,tilt:seat===0?0:-Math.PI/2}
-}
 function rebuildTableTiles({ reuseInstances = false }: { reuseInstances?: boolean } = {}) {
   if (!scene || !props.players.length || !scene.userData.tileImages) return
   const reuse = reuseInstances && tileInstances.canReuse()
-  const epoch=`${props.bloodFlowPresentationKey}/${props.localSeat}`
-  // Rebind active motions to the newly built instances. Refreshing a snapshot
-  // or a blood-flow overlay must not erase a normal discard/meld mid-flight.
+  const epoch = String(props.localSeat ?? 0)
   const now = performance.now()
   const retain = sourceEpoch === epoch && !props.revealHands
   const active = <T extends InstanceTween>(tweens: T[]) => new Map(
@@ -650,8 +660,14 @@ function rebuildTableTiles({ reuseInstances = false }: { reuseInstances?: boolea
   continuingDiscards = active(discardTweens)
   pendingDealAnimation = props.dealAnimation.serial !== animatedDealSerial
   if (props.openingStage !== 'flip') animatedFlipKey = null
-  if(epoch!==sourceEpoch){sourceEpoch=epoch;sourceTransforms.clear();ownDrawScreens.clear()}
-  drawnTransforms.clear();addedTransforms.clear();flights.length=0
+  const explicitBottomMissing = Boolean(
+    props.wallSlots?.length
+    && props.wallSlots.length === (props.wall?.length ?? 0)
+    && props.flipStack != null
+    && !props.wallSlots.includes(props.flipStack * 2 + 1),
+  )
+  if (!props.flipBottomTaken && !explicitBottomMissing) animatedFlipDropKey = null
+  if (epoch !== sourceEpoch) sourceEpoch = epoch
   handFaceInstances.length = 0
   if (!reuse) {
     clearDynamicScene()
@@ -675,34 +691,8 @@ function rebuildTableTiles({ reuseInstances = false }: { reuseInstances?: boolea
   addHorses()
   addGreenDiscards()
   addPaofengTiles()
-  const liveSource=props.bloodFlowSourceEvent
-  if(liveSource){
-    const own=props.bloodFlowOwnDraw
-    if(own?.sourceId===liveSource.id) ownDrawScreens.set(liveSource.id,{x:own.x,y:own.y})
-    const projected=own?.sourceId===liveSource.id?options.projectOwnDraw?.(own):null
-    if(projected)sourceTransforms.set(liveSource.id,{x:projected.x,y:projected.y,z:projected.z,rotation:0})
-    else if(!sourceTransforms.has(liveSource.id))sourceTransforms.set(liveSource.id,sourcePose(liveSource))
-  }
-  const hidden=new Set(props.bloodFlowHiddenRecords??[]),cue=props.bloodFlowCue
-  for(const batch of props.bloodFlowBatches??[])if(!sourceTransforms.has(batch.source.id))sourceTransforms.set(batch.source.id,sourcePose(batch.source))
-  // Pile tiles are public display references, independent from wall/discard accounting.
-  // Rebuilds place current records directly; historical wins never replay here.
-  for (const pile of bloodFlowWinPiles(props.bloodFlowBatches ?? [], props.localSeat ?? 0, props.bloodFlowCompact ?? false)) {
-    for (const tile of pile.tiles) {
-      const target={x:tile.x,y:tile.y,z:tile.z+TILE_LAYER_Z,rotation:tile.rotation}
-      const flight=cue?.flights.find(f=>f.record.id===tile.record.id)
-      if(hidden.has(tile.record.id)){
-        if(!cue||!flight)continue
-        const source=sourcePose(flight.source),current=sampleBloodFlowFlight(source,target,cue,performance.now(),prefersReducedMotion())
-        const instance=addTableTile(new THREE.Vector3(current.x,current.y,current.z),new THREE.Quaternion().setFromEuler(new THREE.Euler(0,current.rotation,0)),tile.tile)
-        flights.push({recordId:tile.record.id,sourceId:flight.source.id,kind:flight.source.kind,level:tile.level,column:tile.column,source,target,cue,instance,current})
-      }else addTableTile(new THREE.Vector3(target.x,target.y,target.z),new THREE.Quaternion().setFromEuler(new THREE.Euler(0,tile.rotation,0)),tile.tile)
-    }
-  }
   finishTableInstances()
   animatedDealSerial = props.dealAnimation.serial
-  // Sample the original timeline before this rebuilt frame is rendered, so the
-  // tile neither snaps to its destination nor restarts from its origin.
   animate(now, new THREE.Vector3())
   continuingDeals.clear(); continuingMelds.clear(); continuingDiscards.clear()
   if (pendingTableActionAnimation) animatedTableActionId = pendingTableActionAnimation.id
@@ -712,11 +702,6 @@ function rebuildTableTiles({ reuseInstances = false }: { reuseInstances?: boolea
 }
 
   function animate(time: number, scratchVector: THREE.Vector3) {
-    for(const flight of flights){
-      const p=sampleBloodFlowFlight(flight.source,flight.target,flight.cue,time,prefersReducedMotion());flight.current=p
-      const q=new THREE.Quaternion().setFromEuler(new THREE.Euler(0,p.rotation,0)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(p.tilt??0,0,0)))
-      tileInstances.set(flight.instance.baseIndex,flight.instance.capMesh,flight.instance.capIndex,scratchVector.set(p.x,p.y,p.z),q,1)
-    }
     const keepDeal = dealTweens.filter((tween) => {
       const progress = Math.min(1, (time - tween.startedAt) / tween.duration)
       const eased = 1 - (1 - progress) ** 3
@@ -746,7 +731,7 @@ function rebuildTableTiles({ reuseInstances = false }: { reuseInstances?: boolea
       return progress < 1
     })
     discardTweens.splice(0, discardTweens.length, ...keepDiscard)
-    return dealTweens.length + meldTweens.length + discardTweens.length + flights.length > 0
+    return dealTweens.length + meldTweens.length + discardTweens.length > 0
   }
 
   return { rebuild: rebuildTableTiles, animate, meldTransform, alignMeldBottom, sourceTileRotationOffset,
@@ -766,5 +751,5 @@ function rebuildTableTiles({ reuseInstances = false }: { reuseInstances?: boolea
           top: Math.min(...points.map(p => (1 - p.y) / 2)), bottom: Math.max(...points.map(p => (1 - p.y) / 2)) }
       })
     },
-    flightDebug:()=>flights.map(f=>({recordId:f.recordId,sourceId:f.sourceId,kind:f.kind,level:f.level,column:f.column,source:f.source,target:f.target,current:f.current})) }
+  }
 }

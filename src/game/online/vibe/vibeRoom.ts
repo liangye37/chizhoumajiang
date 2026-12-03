@@ -12,7 +12,7 @@ const ROOM_CODE_LENGTH = 6
 
 export interface RoomConfig {
   mode: 'east' | 'hanchan'
-  rulesetId: 'lotus-classic' | 'lotus-legacy' | 'lotus-blood-flow'
+  rulesetId: 'congyang' | 'lotus-legacy'
   capacity: number
   tableThemeName?: TableThemeName
 }

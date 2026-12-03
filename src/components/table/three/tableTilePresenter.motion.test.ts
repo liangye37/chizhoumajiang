@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import { createTableTilePresenter } from './tableTilePresenter'
+import { wallStackSlot } from '../../../game/core/rules/wallLayout'
 import type { TileInstanceRenderer } from './tileInstanceRenderer'
 import type { ResolvedTableProps } from './tableRenderTypes'
 import type { GamePlayer, Meld, TableActionType, TileType } from '../../../game/core/contracts/types'
@@ -47,18 +48,6 @@ function setup(meld?: Meld, action?: TableActionType) {
 afterEach(() => vi.restoreAllMocks())
 
 describe('shared normal tile animations survive state refreshes', () => {
-  it('does not carry an unfinished discard into a restored blood-flow view', () => {
-    const s = setup()
-    s.props.bloodFlowPresentationKey = 'live'
-    s.props.players[0].discards = ['m5']
-    s.props.lastDiscard = { id: 7, from: 0, tile: 'm5' }
-    s.presenter.rebuild()
-    s.setNow(100); s.presenter.animate(100, new THREE.Vector3())
-    s.props.bloodFlowPresentationKey = 'restored'
-    s.presenter.rebuild()
-    expect(s.presenter.animate(100, new THREE.Vector3())).toBe(false)
-  })
-
   it('continues a deal tween without restarting it on every refresh', () => {
     const s = setup()
     s.props.players[1].hand = ['m3']
@@ -88,6 +77,38 @@ describe('shared normal tile animations survive state refreshes', () => {
     expect(s.presenter.animate(600, new THREE.Vector3())).toBe(false)
     s.setNow(700); s.presenter.rebuild()
     expect(s.presenter.animate(700, new THREE.Vector3())).toBe(false)
+  })
+
+  it('drops the flip indicator to table height (.28) and removes the bottom back tile when the bottom tile is drawn', () => {
+    const s = setup()
+    // 物理槽 1 = 翻钻墩(0)底张，物理槽 2 = 第 1 墩顶张
+    s.props.flipStack = 0; s.props.flipTile = 'p9'; s.props.openingStage = null
+    s.props.wall = ['east', 'south']; s.props.wallCount = 2
+    s.props.wallSlots = [1, 2]
+    s.props.flipBottomTaken = false
+    s.presenter.rebuild()
+    // 2 张墙牌（其中槽 1 即翻钻底层牌背，不重复渲染）+ 1 张翻钻顶层指示牌
+    expect(s.rendered.filter(r => r.face === null).length).toBe(2)
+    expect(s.rendered.find(r => r.face === 'p9')!.position.y).toBeCloseTo(.75, 4)
+
+    // 钻底张被摸走（正常摸牌/补尾/掷色子）：从牌墙移出，底层牌背消失，指示牌从 .75 平滑落至 .28
+    s.props.wall = ['south']; s.props.wallCount = 1
+    s.props.wallSlots = [2]
+    s.props.flipBottomTaken = true
+    s.setNow(0); s.presenter.rebuild()
+    expect(s.rendered.filter(r => r.face === null).length).toBe(1)
+    expect(s.presenter.animate(130, new THREE.Vector3())).toBe(true)
+    const midY = s.rendered.find(r => r.face === 'p9')!.position.y
+    expect(midY).toBeLessThan(.75)
+    expect(midY).toBeGreaterThan(.28)
+
+    expect(s.presenter.animate(300, new THREE.Vector3())).toBe(false)
+    expect(s.rendered.find(r => r.face === 'p9')!.position.y).toBeCloseTo(.28, 4)
+
+    // 后续状态刷新不再重播下落动画，直接保持落地高度 .28
+    s.setNow(400); s.presenter.rebuild()
+    expect(s.presenter.animate(400, new THREE.Vector3())).toBe(false)
+    expect(s.rendered.find(r => r.face === 'p9')!.position.y).toBeCloseTo(.28, 4)
   })
 
   it('continues the original discard arc after an identical snapshot rebuild', () => {
@@ -138,5 +159,56 @@ describe('shared normal tile animations survive state refreshes', () => {
     s.presenter.rebuild()
     expect(s.presenter.animate(150, new THREE.Vector3())).toBe(true)
     expect(s.presenter.animate(500, new THREE.Vector3())).toBe(false)
+  })
+
+  it('removes the exact mid-wall tile taken by roll-dice when wallSlots is provided', () => {
+    const s = setup()
+    // 模拟 3 墩连续牌墙（物理墩 10、11、12，各含上层 2*s 与下层 2*s+1）
+    s.props.flipStack = 0
+    s.props.flipTile = 'p9'
+    s.props.wallBreakIndex = 20
+    s.props.wall = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6']
+    s.props.wallCount = 6
+    s.props.wallSlots = [20, 21, 22, 23, 24, 25]
+    s.presenter.rebuild()
+
+    const countAtStack = (stackIndex: number) => {
+      const slot = wallStackSlot(stackIndex)
+      return s.rendered.filter(
+        r => r.face === null && Math.abs(r.position.x - slot.x) < 1e-4 && Math.abs(r.position.z - slot.z) < 1e-4,
+      )
+    }
+
+    expect(countAtStack(10)).toHaveLength(2)
+    expect(countAtStack(11)).toHaveLength(2)
+    expect(countAtStack(12)).toHaveLength(2)
+
+    // 掷色子命中中间第 11 墩上层（物理张位 22）：仅第 11 墩上层消失，第 12 墩（牌尾）保持完整 2 张
+    s.props.wall = ['m1', 'm2', 'm4', 'm5', 'm6']
+    s.props.wallCount = 5
+    s.props.wallSlots = [20, 21, 23, 24, 25]
+    s.presenter.rebuild()
+
+    expect(countAtStack(10)).toHaveLength(2)
+    expect(countAtStack(11)).toHaveLength(1)
+    expect(countAtStack(11)[0].position.y).toBeCloseTo(.41, 4)
+    expect(countAtStack(12)).toHaveLength(2)
+
+    // 再次掷色子命中第 11 墩底层（物理张位 23）：第 11 墩彻底空出
+    s.props.wall = ['m1', 'm2', 'm5', 'm6']
+    s.props.wallCount = 4
+    s.props.wallSlots = [20, 21, 24, 25]
+    s.presenter.rebuild()
+
+    expect(countAtStack(10)).toHaveLength(2)
+    expect(countAtStack(11)).toHaveLength(0)
+    expect(countAtStack(12)).toHaveLength(2)
+
+    // 切换本地视角到座位 1：绝对墩 11 旋转至本地墩 (11 + 17) % 68 = 28，依然为空
+    s.props.localSeat = 1
+    s.presenter.rebuild()
+    expect(countAtStack((10 + 17) % 68)).toHaveLength(2)
+    expect(countAtStack((11 + 17) % 68)).toHaveLength(0)
+    expect(countAtStack((12 + 17) % 68)).toHaveLength(2)
   })
 })

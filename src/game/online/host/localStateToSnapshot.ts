@@ -40,6 +40,8 @@ export interface SnapshotSource {
   jokerTiles?: RefLike<TileType[]>
   wildcardTiles?: RefLike<TileType[]>
   flipStack?: RefLike<number | null>
+  flipBottomTaken?: RefLike<boolean>
+  wallSlots?: RefLike<Array<{ stackIndex: number; layer: 0 | 1 }>>
   wallBreakIndex?: RefLike<number>
 }
 
@@ -94,6 +96,10 @@ export function serializeStateToSnapshot(
   // 一骰阶段会显示成二骰（与单人模式不一致）。
   const firstDice = source.firstDice?.value
   const reveal = source.revealHands?.value ?? false
+  const rawWallSlots = source.wallSlots?.value
+  const serializedWallSlots = rawWallSlots && rawWallSlots.length === source.wall.value.length && rawWallSlots.length > 0
+    ? rawWallSlots.map((slot) => slot.stackIndex * 2 + (1 - slot.layer))
+    : undefined
   return {
     kind: 'state_snapshot',
     roomId: context.roomId,
@@ -113,6 +119,8 @@ export function serializeStateToSnapshot(
     jokerTiles: source.jokerTiles?.value ?? [],
     wildcardTiles: source.wildcardTiles?.value ?? [],
     flipStack: source.flipStack?.value ?? null,
+    ...(source.flipBottomTaken?.value ? { flipBottomTaken: true } : {}),
+    ...(serializedWallSlots ? { wallSlots: serializedWallSlots } : {}),
     // 本地引擎不追踪 openingStack（远端表现层字段），发 null 以满足 decoder 的 isNullable 校验。
     openingStack: null,
     wallBreakIndex: source.wallBreakIndex?.value ?? 0,

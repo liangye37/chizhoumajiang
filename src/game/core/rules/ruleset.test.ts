@@ -20,24 +20,24 @@ describe('ruleset injection', () => {
     const custom = withRuleSetOverrides(DEFAULT_RULESET, {
       id: 'test-patterns',
       win: { isWinningHand },
-      flow: { mode: 'blood-battle', continueAfterWin: true, allowMultipleWinners: true },
+      flow: { mode: 'multi-win', continueAfterWin: true, allowMultipleWinners: true },
     })
 
     expect(custom.id).toBe('test-patterns')
     expect(custom.win.isWinningHand([...hand])).toBe(false)
     expect(isWinningHand).toHaveBeenCalledWith([...hand])
-    expect(custom.flow).toEqual({ mode: 'blood-battle', continueAfterWin: true, allowMultipleWinners: true })
+    expect(custom.flow).toEqual({ mode: 'multi-win', continueAfterWin: true, allowMultipleWinners: true })
   })
 
-  it('keeps blood-flow metadata as an explicit future extension point', () => {
-    const bloodFlow = withRuleSetOverrides(DEFAULT_RULESET, {
-      id: 'blood-flow-preview',
-      flow: { mode: 'blood-flow', continueAfterWin: true, allowMultipleWinners: true },
+  it('keeps multi-win metadata as an explicit future extension point', () => {
+    const multiWin = withRuleSetOverrides(DEFAULT_RULESET, {
+      id: 'multi-win-preview',
+      flow: { mode: 'multi-win', continueAfterWin: true, allowMultipleWinners: true },
       extension: { patternProviders: ['qingyise'], settlementHooks: ['continue-round'] },
     })
 
-    expect(bloodFlow.flow.mode).toBe('blood-flow')
-    expect(bloodFlow.extension).toEqual({
+    expect(multiWin.flow.mode).toBe('multi-win')
+    expect(multiWin.extension).toEqual({
       patternProviders: ['qingyise'],
       settlementHooks: ['continue-round'],
     })

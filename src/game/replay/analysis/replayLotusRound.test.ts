@@ -1,8 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useLotusGame } from '../../variants/lotus/lotusGame'
 import { buildRingWall } from '../../variants/lotus/lotusWall'
-import { seededRandom } from '../../variants/lotus/bloodFlow/simulation'
 import type { AnalysisRecorder, AnalysisWindowInput } from './recorder'
+
+function seededRandom(seed: number) {
+  let state = seed >>> 0
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return state / 0x100000000
+  }
+}
 import type { AnalysisReproduction } from './types'
 import { replayLotusLegacyRound } from './reproduceLotusLegacy'
 
@@ -189,7 +196,7 @@ describe('翻精癞子 P1：重跑一局（§2.2、§2.3、§3.3）', () => {
     const played = await playOneRound(20_260_921)
     const withExpire: AnalysisReproduction = {
       ...played.record,
-      // `expire`/`auto` 是血流权威端的推进口径（`expireEntry`、`resolution:'auto'`）：
+      // `expire`/`auto` 是权威端超时推进的口径：
       // 翻精癞子没有靠超时推进的窗口，掺进来必须被指出来，而不是过滤掉之后"跑绿"。
       commands: [
         ...(played.record.commands ?? []),
@@ -204,7 +211,7 @@ describe('翻精癞子 P1：重跑一局（§2.2、§2.3、§3.3）', () => {
     expect(run.metrics.commandsConsumed, '一条都不该喂').toBe(0)
   }, 120_000)
 
-  it('血流口径的记录不硬套：如实报"不适用"', async () => {
+  it('别的玩法口径的记录不硬套：如实报不适用', async () => {
     stubWindow()
     const run = await replay({ roundIndex: 1, available: true, initialWall: ['m1'], initialHands: [[], [], [], []] }, [2000, 2000, 2000, 2000])
     expect(run.ok).toBe(false)

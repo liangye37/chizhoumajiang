@@ -55,7 +55,7 @@ describe('kong weather event adapter', () => {
     expect(timeline.sync(null, [p], 200, false)[0]).toMatchObject({ kind: 'tornado', startedAt: 200 })
     expect(sound).toHaveBeenCalledOnce()
   })
-  it('accepts completed blood-flow ledger cues without requiring an exposed hand snapshot', () => {
+  it('accepts completed ledger cues without requiring an exposed hand snapshot', () => {
     const sound = vi.fn(), timeline = createKongWeatherTimeline(sound)
     const p = { ...player(), melds: [] }
     expect(timeline.sync(action('added-gang'), [p], 100, false, true)[0].kind).toBe('tornado')

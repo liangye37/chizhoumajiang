@@ -155,7 +155,7 @@ describe('翻精癞子适配层：合法动作', () => {
     expect(seatActionsOf(notWin).some((action) => action.kind === 'win')).toBe(false)
   })
 
-  it('摸牌回合：补杠/暗杠/风杠按引擎同一套判定给出', () => {
+  it('摸牌回合：补杠/暗杠按引擎同一套判定给出，风杠不提供', () => {
     const peng: Meld = { type: 'peng', tile: 'p5', tiles: ['p5', 'p5', 'p5'] }
     const hand: TileType[] = ['p5', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 'east', 'south', 'west', 'north', 'red', 'red']
     const view = lotusSeatView(
@@ -164,11 +164,11 @@ describe('翻精癞子适配层：合法动作', () => {
     )
     // 碰过 p5 且手里还有一张 p5 ⇒ 可补杠（meldIndex 0）
     expect(view.addedKongIndexes).toEqual([0])
-    // 东南西北各一张 ⇒ 可风杠
-    expect(view.windKong).toBe(true)
+    // 东南西北各一张 ⇒ 风杠已废止，不可风杠
+    expect(view.windKong).toBe(false)
     const actions = seatActionsOf(view)
     expect(actions).toContainEqual({ kind: 'added-kong', meldIndex: 0, tile: 'p5' })
-    expect(actions).toContainEqual({ kind: 'wind-kong' })
+    expect(actions).not.toContainEqual({ kind: 'wind-kong' })
     // 手里没有 4 张相同 ⇒ 无暗杠
     expect(view.concealedKongs).toEqual([])
   })

@@ -10,15 +10,15 @@ import { WALL_TOTAL } from '../../core/rules/wallLayout'
 
 /**
  * 复刻 tableTilePresenter.wallPhysicalIndex 语义：
- * 从 head（断点）沿环推进 index 步，跳过翻精墩 2 个物理张位。
+ * 从 head（断点）沿环推进 index 步，仅跳过翻精墩顶层指示牌（flip * 2），底张留在牌墙中。
  */
 function physicalOf(index: number, head: number, flip: number | null): number {
   if (flip == null) return (head + index) % WALL_TOTAL
   const skipA = flip * 2
   let physical = head
-  while (physical === skipA || physical === skipA + 1) physical = (physical + 1) % WALL_TOTAL
+  while (physical === skipA) physical = (physical + 1) % WALL_TOTAL
   for (let step = 0; step < index; step += 1) {
-    do { physical = (physical + 1) % WALL_TOTAL } while (physical === skipA || physical === skipA + 1)
+    do { physical = (physical + 1) % WALL_TOTAL } while (physical === skipA)
   }
   return physical
 }
@@ -60,8 +60,8 @@ describe('莲花麻将：翻精/开门前后牌山不得瞬移（按牌对比，
       const breakIndex = wallBreakIndexForOpeningStack(openingStack, flipStack)
 
       const wallStart = [...ring]                       // 立牌山 136 张，wallBreakIndex=0, flipStack=null
-      const wallFlip = removeFlipStack(ring as never[], flipStack)   // 翻精后 134 张, wallBreakIndex=0
-      const wallOpen = buildDrawOrderWall(ring as never[], openingStack, flipStack) // 开门后 134 张, breakIndex
+      const wallFlip = removeFlipStack(ring as never[], flipStack)   // 翻精后 135 张, wallBreakIndex=0
+      const wallOpen = buildDrawOrderWall(ring as never[], openingStack, flipStack) // 开门后 135 张, breakIndex
 
       for (let localSeat = 0; localSeat < 4; localSeat += 1) {
         const pStart = renderWallPositions(ring, localSeat, null, 0, wallStart)
@@ -69,7 +69,7 @@ describe('莲花麻将：翻精/开门前后牌山不得瞬移（按牌对比，
         const pOpen = renderWallPositions(ring, localSeat, flipStack, breakIndex, wallOpen)
 
         for (const tile of ring) {
-          if (tile === `t${flipStack * 2}` || tile === `t${flipStack * 2 + 1}`) continue // 翻精墩两张已移出
+          if (tile === `t${flipStack * 2}`) continue // 仅翻精指示牌移出，底张仍在原位
           const a = pStart.get(tile)
           const b = pFlip.get(tile)
           const c = pOpen.get(tile)

@@ -182,16 +182,22 @@ export function createRemoteMatchLifecycle({
     state.wall.value = []
     state.wallHeadDrawn.value = 0
     state.wallCount.value = 0
-    state.rulesetId.value = 'lotus-classic'
+    state.rulesetId.value = 'congyang'
     state.secondDice.value = [1, 1]
     state.flipTile.value = null
     state.jokerTiles.value = []
     state.wildcardTiles.value = []
     state.flipStack.value = null
+    state.flipBottomTaken.value = false
+    state.wallSlots.value = []
     state.openingStack.value = null
     state.wallBreakIndex.value = 0
     state.turnCanHu.value = false
     state.turnCanWindKong.value = false
+    state.turnCanGreenDraw.value = false
+    state.turnCanPaofeng.value = false
+    state.turnCanRollDice.value = false
+    state.turnCanStraightKong.value = false
     state.currentPlayer.value = -1
     state.selectedIndex.value = -1
     state.turnSeconds.value = 12
@@ -272,6 +278,8 @@ export function createRemoteMatchLifecycle({
     state.jokerTiles.value = []
     state.wildcardTiles.value = []
     state.flipStack.value = null
+    state.flipBottomTaken.value = false
+    state.wallSlots.value = []
     state.openingStack.value = null
     state.wallBreakIndex.value = 0
     state.openingStage.value = null
@@ -280,6 +288,10 @@ export function createRemoteMatchLifecycle({
     state.turnSeconds.value = 12
     state.turnCanHu.value = false
     state.turnCanWindKong.value = false
+    state.turnCanGreenDraw.value = false
+    state.turnCanPaofeng.value = false
+    state.turnCanRollDice.value = false
+    state.turnCanStraightKong.value = false
     state.userDrewThisTurn.value = false
     snapshots.reset()
     clearRoundBarrier()

@@ -17,30 +17,13 @@ export default defineConfig({
     // test.describe.configure() 会在这里报错。
     exclude: ['**/node_modules/**', '**/dist/**', 'tests/e2e/**'],
   },
-  // 相对 base：部署到未知子目录（如 vibehub 的 /项目名/）也能加载资源。
+  // 相对 base：部署到子目录（如 GitHub Pages /项目名/）也能加载资源。
   // 注意：静态站点须以「目录 + 尾斜杠」形式访问（/项目名/），否则 ./ 相对解析会错位。
   base: './',
   server: {
     port: 4173,
     proxy: {
-      // VITE_VIBE_REAL=1：本地走真实 VibeHub SDK 时，SDK 在 localhost/127.0.0.1 下用
-      // location.origin 作 apiBase，因此这些平台路径必须由本机同源提供，否则一律 404。
-      // 转发时改写 Origin/Referer 为平台来源，规避平台对本地来源的校验（浏览器发出的
-      // 同源 POST 仍会带 Origin: http://127.0.0.1:4173）。
-      ...Object.fromEntries([
-        '/api/sdk', '/api/relay', '/api/game-auth', '/connect', '/relay-worker.js',
-      ].map(path => [path, {
-        target: 'https://gamesvibe.app',
-        changeOrigin: true,
-        secure: true,
-        configure: (proxy: { on: (event: string, handler: (req: { setHeader: (name: string, value: string) => void }) => void) => void }) => {
-          proxy.on('proxyReq', (request) => {
-            request.setHeader('Origin', 'https://gamesvibe.app')
-            request.setHeader('Referer', 'https://gamesvibe.app/')
-          })
-        },
-      }])),
-      // 单机 TTS 网关；保持与 master 本地开发一致的同源 /api 调用。
+      // 单机 TTS 网关；保持本地开发同源 /api 调用。
       '/api': {
         target: apiTarget,
         changeOrigin: true,
@@ -51,8 +34,6 @@ export default defineConfig({
         ws: true,
       },
     },
-    // 真 SDK 调试只额外允许平台域；本地默认仍用 mock。
-    allowedHosts: ['gamesvibe.app', '.gamesvibe.app'],
     watch: {
       // 编辑器「另存为重命名」会在源码目录留下 `.xxx.ts.<pid>.tmpdir` 临时目录，
       // 且编辑器/其他进程持有 tmp 目录下文件锁时 watcher 在 Windows 上报 EBUSY

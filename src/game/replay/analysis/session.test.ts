@@ -21,7 +21,7 @@ function setup(options: { enabled?: boolean; storage?: ReturnType<typeof createA
 }
 
 const config = {
-  rulesetId: 'lotus-blood-flow', rules: { rounds: 4 }, rulesVersion: 'lotus-blood-flow-v1',
+  rulesetId: 'congyang', rules: { rounds: 4 }, rulesVersion: 'congyang-v1',
   aiConfig: { bigHandRoute: true }, aiStrategy: 'source-v2',
   // 座位控制词表：human / local-ai / llm（与"选择来源"词表是两套，别混用）
   seatControl: ['human', 'llm', 'llm', 'local-ai'] as const,
@@ -112,7 +112,7 @@ describe('分析录制会话', () => {
     const configs = read.parts.filter((part: AnalysisBlockPart) => part.tag === 'config').map((part) => part.value as AnalysisConfigRecord)
     expect(configs).toHaveLength(1)
     expect(configs[0]).toMatchObject({
-      rulesVersion: 'lotus-blood-flow-v1', seatControl: ['human', 'llm', 'llm', 'local-ai'],
+      rulesVersion: 'congyang-v1', seatControl: ['human', 'llm', 'llm', 'local-ai'],
       rulesFingerprint: fingerprintOf(config.rules), aiFingerprint: fingerprintOf(config.aiConfig),
     })
     const decisions = read.parts.filter((part: AnalysisBlockPart) => part.tag === 'decision').map((part) => part.value as AnalysisDecision)

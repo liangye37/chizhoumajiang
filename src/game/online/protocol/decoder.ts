@@ -1,5 +1,6 @@
 import type { GamePhase, RoundResult } from '../../core/contracts/gamePort'
 import type { TileType, WinPresentation } from '../../core/contracts/types'
+import { WALL_TOTAL } from '../../core/rules/wallLayout'
 import type { ServerMeldDto, ServerPlayerDto } from './dto'
 import type { ServerMessage } from './messages'
 
@@ -198,6 +199,10 @@ function isSnapshot(message: JsonObject): boolean {
     && isOptional(message.jokerTiles, (value): value is TileType[] => isArrayOf(value, isTile))
     && isOptional(message.wildcardTiles, (value): value is TileType[] => isArrayOf(value, isTile))
     && isNullable(message.flipStack, (value) => isIntegerAtLeast(value, 0))
+    && isOptional(message.flipBottomTaken, isBoolean)
+    && isOptional(message.wallSlots, (value): value is number[] => (
+      isArrayOf(value, (item) => isIntegerBetween(item, 0, WALL_TOTAL - 1))
+    ))
     && isNullable(message.openingStack, (value) => isIntegerAtLeast(value, 0))
     && isOptional(message.wallBreakIndex, (value) => isIntegerAtLeast(value, 0))
      && isIntegerAtLeast(message.wallCount, 0) && isOptional(message.wall, (value): value is TileType[] => isArrayOf(value, isTile))
@@ -264,6 +269,10 @@ export function decodeServerMessage(raw: unknown): ServerMessage | null {
           && isOptional(raw.ctx.jokers, (item): item is TileType[] => isArrayOf(item, isTile))
           && isOptional(raw.ctx.canHu, isBoolean)
           && isOptional(raw.ctx.canWindKong, isBoolean)
+          && isOptional(raw.ctx.canGreenDraw, isBoolean)
+          && isOptional(raw.ctx.canPaofeng, isBoolean)
+          && isOptional(raw.ctx.canRollDice, isBoolean)
+          && isOptional(raw.ctx.canStraightKong, isBoolean)
       case 'claim_request':
         return isRequestAuthorityMeta(raw)
           && isObject(raw.ctx) && isArrayOf(raw.ctx.hand, isTile)

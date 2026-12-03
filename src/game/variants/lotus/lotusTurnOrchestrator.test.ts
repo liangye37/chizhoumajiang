@@ -432,3 +432,72 @@ describe('莲花麻将听任意仅自摸', () => {
     expect(robAsked).toBe(true)
   })
 })
+
+describe('莲花麻将四墩流局（7–8 张）', () => {
+  it('剩余 5 墩 8 张时仍可正常摸走第 5 墩余牌，剩 4 墩 7 张时才触发流局', async () => {
+    const state = createLotusGameState()
+    state.players.splice(0, state.players.length, ...[0, 1, 2, 3].map((id) => player(id, ['m1', 'm2', 'm3'])))
+    state.phase.value = 'thinking'
+    state.wallSlots.value = [
+      { tile: 'p1', stackIndex: 63, layer: 0 },
+      { tile: 'm1', stackIndex: 64, layer: 1 },
+      { tile: 'm2', stackIndex: 64, layer: 0 },
+      { tile: 'm3', stackIndex: 65, layer: 1 },
+      { tile: 'm4', stackIndex: 65, layer: 0 },
+      { tile: 'm5', stackIndex: 66, layer: 1 },
+      { tile: 'm6', stackIndex: 66, layer: 0 },
+      { tile: 'm7', stackIndex: 67, layer: 0 },
+    ]
+    state.wall.value = state.wallSlots.value.map((slot) => slot.tile)
+
+    const endDraw = vi.fn()
+    const drawFor = vi.fn(async () => {
+      state.wallSlots.value.shift()
+      state.wall.value.shift()
+      return true
+    })
+    const discardTile = vi.fn()
+    const controller: LotusController = {
+      requestTurn: async () => ({ kind: 'discard', handIndex: 0 }),
+      requestDiscardHu: async () => ({ kind: 'pass' }),
+      requestClaim: async () => ({ kind: 'pass' }),
+      requestChi: async () => ({ kind: 'pass' }),
+      requestRobKong: async () => 'pass',
+    }
+    const tableContext: ActionContext = {
+      players: state.players,
+      currentPlayer: state.currentPlayer,
+      showTableAction: vi.fn(),
+      showScoreFlow: vi.fn(),
+      playSound: vi.fn(),
+    }
+    const orchestrator = createLotusTurnOrchestrator({
+      state,
+      controllers: [controller, controller, controller, controller],
+      tableContext,
+      structuralMeldCount: () => 0,
+      drawFor,
+      performConcealedKong: async () => {},
+      performWindKong: async () => {},
+      declareAddedKong: () => undefined,
+      settleAddedKong: () => undefined,
+      discardTile,
+      endDraw,
+      endGame: () => undefined,
+      announce: () => {},
+      later: (callback) => { callback(); return 0 },
+    })
+
+    // 5 墩 8 张：允许摸牌
+    await orchestrator.beginTurn(0)
+    expect(drawFor).toHaveBeenCalledTimes(1)
+    expect(discardTile).toHaveBeenCalledTimes(1)
+    expect(endDraw).not.toHaveBeenCalled()
+    expect(state.wall.value).toHaveLength(7)
+
+    // 4 墩 7 张：下家摸牌前直接流局
+    await orchestrator.beginTurn(1)
+    expect(drawFor).toHaveBeenCalledTimes(1)
+    expect(endDraw).toHaveBeenCalledTimes(1)
+  })
+})

@@ -92,8 +92,8 @@ export function decisionSpeech(action: CanonicalAction, style: LlmStyle, sequenc
 
 /**
  * 自由 message 合规则保留；仅缺失或幕后内容回退程序台词。
- * `fallback` 供玩法层替换兜底句（如血流按胡法/局势的即时胡牌台词）；
- * 缺省仍走 `decisionSpeech` 的通用动作台词，非血流调用方行为不变。
+ * `fallback` 供玩法层替换兜底句（按胡法/局势的即时胡牌台词）；
+ * 缺省仍走 `decisionSpeech` 的通用动作台词，不传时行为不变。
  */
 export function resolveDecisionSpeech(
   message: string,

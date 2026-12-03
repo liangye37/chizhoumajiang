@@ -90,7 +90,7 @@ function configIdOf(value: unknown): string | null {
 
 /** A replay can be exact while its AI analysis is incomplete. */
 function localAnalysisIssues(input: BuildAnalysisExportInput): string[] {
-  if (!['lotus-classic', 'lotus-legacy'].includes(input.match.rulesetId) || !input.parts.length) return []
+  if (!['congyang', 'lotus-legacy'].includes(input.match.rulesetId) || !input.parts.length) return []
   const decisions = new Map<string, AnalysisDecision>()
   const commands: Array<{ windowId?: string; seat: number; legalActionId?: string }> = []
   const settlements = new Map<number, AnalysisSettlement[]>()
@@ -139,12 +139,7 @@ function localAnalysisIssues(input: BuildAnalysisExportInput): string[] {
     issues.push('决策前态缺少内容指纹')
   }
   if (input.match.analysisRecorded === false) issues.push('展示牌谱标记分析未开启，但分析记录实际存在')
-  if (input.match.rulesetId === 'lotus-classic' && [...settlements.values()].some((round) => round.length > 1
-    && round.some((record) => record.kind === 'score-flow')
-    && round.some((record) => !record.kind.startsWith('round-end/') && record.kind !== 'score-flow'))) {
-    issues.push('逐笔分数流水与整局净分汇总重叠')
-  }
-  if (input.match.rulesetId === 'lotus-legacy' && [...settlements.values()].some((round) => (
+  if ((input.match.rulesetId === 'congyang' || input.match.rulesetId === 'lotus-legacy') && [...settlements.values()].some((round) => (
     !round.some((record) => record.kind.startsWith('round-end/'))
   ))) issues.push('仅有整局净分，缺少逐笔计分与局末标记')
   if (input.parts.some((part) => part.tag === 'llm' && (() => {

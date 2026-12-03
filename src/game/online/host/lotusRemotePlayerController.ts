@@ -20,7 +20,8 @@ import type {
 } from '../../variants/lotus/lotusControllers'
 import type { RemotePlayerActionMessage } from '../orchestration/remoteActionController'
 import type { ServerRequest } from '../protocol/messages'
-import { windKong } from '../../variants/lotus/lotusRules'
+import { canUseGreenDraw, computeJokerSubstitutes, evaluateKongDiceEligibility, findPaofengPair, windKong } from '../../variants/lotus/lotusRules'
+import { DEAD_WALL_STACKS, DEAD_WALL_TILES } from '../../variants/lotus/lotusWall'
 import { LotusAiController } from '../../variants/lotus/lotusControllers'
 import type { DisconnectableController, RemoteRequestContext } from './remotePlayerController'
 
@@ -34,7 +35,14 @@ function isActionMessage(message: unknown): message is RemotePlayerActionMessage
     kind?: unknown
     tile?: unknown
   }
-  if (value.type === 'pass' || value.type === 'hu') return true
+  if (
+    value.type === 'pass'
+    || value.type === 'hu'
+    || value.type === 'green_draw'
+    || value.type === 'paofeng'
+    || value.type === 'roll_dice'
+    || value.type === 'straight_kong'
+  ) return true
   if (value.type === 'discard') return Number.isSafeInteger(value.handIndex) && (value.handIndex as number) >= 0
   if (value.type === 'claim') {
     return (value.action === 'peng' || value.action === 'gang' || value.action === 'chi')
@@ -188,6 +196,16 @@ export class LotusRemotePlayerController implements LotusController, Disconnecta
   }
 
   async requestTurn(ctx: LotusTurnContext): Promise<LotusTurnAction> {
+    const jokers = ctx.jokers ?? []
+    const substitutes = computeJokerSubstitutes(jokers)
+    const kongDice = !ctx.skipDraw && !ctx.forbidDice
+      ? evaluateKongDiceEligibility(ctx.hand, ctx.melds, jokers, substitutes)
+      : { canRollDice: false, canStraightKong: false }
+    const canPaofeng = !ctx.skipDraw && findPaofengPair(ctx.hand, ctx.exposedMelds, jokers) !== null
+    const hasDrawableWall = ctx.remainingStacks != null
+      ? ctx.remainingStacks > DEAD_WALL_STACKS
+      : (ctx.wallCount ?? Infinity) > DEAD_WALL_TILES
+    const canGreenDraw = canUseGreenDraw(ctx.hand, jokers) && hasDrawableWall
     const payload = {
       kind: 'turn_request' as const,
       ctx: {
@@ -199,7 +217,11 @@ export class LotusRemotePlayerController implements LotusController, Disconnecta
         afterKong: ctx.kongBloom,
         jokers: ctx.jokers,
         // 风杠可用性按手牌实算（东南西北各 1），不能恒 true——否则客户端每个回合都显示风杠按钮。
-        canWindKong: windKong(ctx.hand, ctx.jokers ?? []),
+        canWindKong: windKong(ctx.hand, jokers),
+        canGreenDraw,
+        canPaofeng,
+        canRollDice: kongDice.canRollDice,
+        canStraightKong: kongDice.canStraightKong,
       },
     }
     const mapWire = (response: RemotePlayerActionMessage): LotusTurnAction => {
@@ -211,17 +233,18 @@ export class LotusRemotePlayerController implements LotusController, Disconnecta
           break
         case 'hu':
           return { kind: 'win' }
+        case 'green_draw':
+          return { kind: 'green-draw' }
+        case 'paofeng':
+          return { kind: 'paofeng' }
+        case 'roll_dice':
+          return { kind: 'roll-dice' }
+        case 'straight_kong':
+          return { kind: 'straight-kong' }
         case 'gang':
           if (response.kind === 'concealed' && response.tile
             && ctx.hand.filter((tile) => tile === response.tile).length >= 4) {
             return { kind: 'concealed-kong', tile: response.tile }
-          }
-          if (response.kind === 'added' && response.tile) {
-            const meldIndex = ctx.melds.findIndex((meld) => meld.type === 'peng' && meld.tile === response.tile)
-            if (meldIndex >= 0 && ctx.hand.includes(response.tile)) {
-              return { kind: 'added-kong', meldIndex }
-            }
-            break
           }
           if (response.kind === 'wind' && windKong(ctx.hand, ctx.jokers)) {
             return { kind: 'wind-kong' }

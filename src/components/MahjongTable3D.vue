@@ -27,11 +27,6 @@ import { createWinEffectPresenter } from './table/three/winEffectPresenter'
 import { createTableTilePresenter } from './table/three/tableTilePresenter'
 import { tileMarkerFor } from './table/three/tileMarker'
 import type { TableProps } from './table/three/tableRenderTypes'
-import { bloodFlowPileAnchor } from './table/three/bloodFlowWinPile'
-import { createBloodFlowWinEffects } from './table/three/bloodFlowWinEffects'
-import { cuePhase } from '../game/variants/lotus/bloodFlow/presentation'
-import { createKongWeather } from './table/three/kongWeather'
-import { preloadWeatherAssets } from './table/three/kongWeatherAssets'
 
 const props = withDefaults(defineProps<TableProps>(), {
   players: () => [], localSeat: 0, currentPlayer: -1, lastDiscard: null, wall: () => [], wallHeadDrawn: 0, wallCount: 0, horses: () => [],
@@ -41,6 +36,8 @@ const props = withDefaults(defineProps<TableProps>(), {
   dealAnimation: () => ({ playerIndex: -1, count: 0, serial: 0 }),
   openingStage: null, diceValues: () => [1, 1], dealerIndex: 0, diceThrowerIndex: 0,
   tableActionEvent: null,
+  flipBottomTaken: false,
+  wallSlots: () => [],
   tingHintEnabled: false,
 })
 const emit = defineEmits<{
@@ -68,11 +65,8 @@ let destroyed = false
  * 实测：快速进出回放视图（编译还没完成就返回大厅）时必现。
  */
 let compilingShaders: Promise<unknown> | null = null
-let lastPileAnchors = ''
 let dynamicGroups = []
 let winEffectPresenter: ReturnType<typeof createWinEffectPresenter> | null = null
-let bloodFlowWinEffects: ReturnType<typeof createBloodFlowWinEffects> | null = null
-let kongWeather: ReturnType<typeof createKongWeather> | null = null
 let dicePresenter: ReturnType<typeof createDicePresenter> | null = null
 let perfHud: ReturnType<typeof createPerfHud> | null = null
 const staticResources = []
@@ -329,21 +323,7 @@ function render(time = 0) {
     let exposure = renderProfile.exposure
     const diceActive = dicePresenter?.animate(time) ?? false
     const tilesActive = tableTiles.animate(time, scratchVector)
-    kongWeather?.setAspect(camera.aspect)
-    const weatherActive = kongWeather?.animate(time) ?? false
-    if (import.meta.env.DEV && canvas.value) {
-      canvas.value.dataset.kongWeather = JSON.stringify(kongWeather?.visibleCues ?? [])
-      canvas.value.dataset.kongWeatherLayout = JSON.stringify(kongWeather?.visibleLayouts ?? [])
-    }
     const winFrame = winEffectPresenter?.animate(time)
-    const bloodFlowFrame = bloodFlowWinEffects?.animate(time)
-    const bloodFlowActive = bloodFlowFrame?.active ?? false
-    if (props.bloodFlowBatches && canvas.value) canvas.value.dataset.bloodFlowEffects = String(bloodFlowWinEffects?.activeCount ?? 0)
-    // 已盖楼层数（每条胡牌记录一楼）：回放/实时共用；也是"牌堆到底画出来没有"的可断言依据。
-    if (props.bloodFlowBatches && canvas.value) canvas.value.dataset.bloodFlowPiles = String(
-      props.bloodFlowBatches.reduce((total, batch) => total + batch.winners.length, 0),
-    )
-    if(props.bloodFlowBatches&&canvas.value){canvas.value.dataset.bloodFlowCue=props.bloodFlowCue?.id??'';canvas.value.dataset.bloodFlowCueStart=String(props.bloodFlowCue?.startedAt??'');canvas.value.dataset.bloodFlowPhase=props.bloodFlowCue?cuePhase(props.bloodFlowCue,time):''}
     if (winFrame) {
       // 胡牌演出的 exposure 以旧牌桌 .92 为基准；主题只叠加同样的亮度变化，
       // 不把 llmAnime 的主题基础曝光瞬间拉回旧值。
@@ -351,25 +331,9 @@ function render(time = 0) {
       cameraShakeX = winFrame.shakeX
       cameraShakeZ = winFrame.shakeZ
     }
-    // 血流胡牌时相机完全静止：只保留曝光脉冲，不再施加任何位移/震动。
-    if(bloodFlowFrame&&!winFrame){exposure+=bloodFlowFrame.exposureDelta}
     renderer.toneMappingExposure = exposure
     const cameraPosition = tableCameraPosition(renderProfile, cameraShakeX, cameraShakeZ)
     applyTableCamera(cameraPosition)
-    if (props.bloodFlowBatches) {
-      camera.updateMatrixWorld()
-      if(import.meta.env.DEV&&canvas.value)canvas.value.dataset.bloodFlowFlights=JSON.stringify(tableTiles.flightDebug().map(f=>{
-        const p=new THREE.Vector3(f.source.x,f.source.y,f.source.z).project(camera)
-        return {...f,sourceScreen:{x:(p.x+1)/2,y:(1-p.y)/2}}
-      }))
-      const anchors = [0, 1, 2, 3].map(seat => {
-        const { badge } = bloodFlowPileAnchor(seat, props.bloodFlowCompact)
-        const point = new THREE.Vector3(badge.x, badge.y, badge.z + TILE_LAYER_Z).project(camera)
-        return { left: Number(((point.x + 1) * 50).toFixed(3)), top: Number(((1 - point.y) * 50).toFixed(3)) }
-      })
-      const key = JSON.stringify(anchors)
-      if (key !== lastPileAnchors) { lastPileAnchors = key; emit('pileAnchors', anchors) }
-    }
     if (cameraLabEnabled && canvas.value) {
       const canvasElement = canvas.value as HTMLCanvasElement
       canvasElement.dataset.cameraPosition = camera.position.toArray()
@@ -381,9 +345,8 @@ function render(time = 0) {
     }
     if (outlineEffect) outlineEffect.render(scene, camera)
     else renderer.render(scene, camera)
-    kongWeather?.renderOverlay(renderer)
     renderedFrames += 1
-    keepGoing = diceActive || tilesActive || weatherActive || Boolean(winFrame) || bloodFlowActive || dirty
+    keepGoing = diceActive || tilesActive || Boolean(winFrame) || dirty
   } finally {
     rendering = false
   }
@@ -519,7 +482,6 @@ onMounted(async () => {
     })
   }
   tileInstances = createTileInstanceRenderer({
-    capacity: props.bloodFlowBatches ? 512 : undefined,
     scene,
     ownDynamic,
     dynamicGroups,
@@ -569,8 +531,6 @@ onMounted(async () => {
     sourceTileRotationOffset: tableTiles.sourceTileRotationOffset,
   }
   winEffectPresenter = createWinEffectPresenter(winEffectOptions)
-  bloodFlowWinEffects = createBloodFlowWinEffects(winEffectOptions)
-  bloodFlowWinEffects.sync()
   dicePresenter = createDicePresenter({
     scene,
     own,
@@ -582,12 +542,8 @@ onMounted(async () => {
   })
 
   // 所有牌面必须下载并完成图片解码，之后才能创建 3D 图集。
-  const [, weatherAssets] = await Promise.all([
-    preloadTileImages(activeThemeName),
-    preloadWeatherAssets().catch(error => { console.warn('开杠特效素材加载失败', error); return null }),
-  ])
+  await preloadTileImages(activeThemeName)
   if (destroyed) return
-  kongWeather = createKongWeather({ scene, assets: weatherAssets, cues: () => props.kongWeather ?? [], localSeat: () => props.localSeat })
   scene.userData.tileImages = preloadedTileImages(activeThemeName)
   tableScene.addTable()
   tableTiles.rebuild()
@@ -652,22 +608,15 @@ watch(
     props.winPresentation?.robbedKong,
     props.dealAnimation.serial,
     props.wall?.length,
+    props.wallSlots?.join(','),
     props.horses?.length,
     props.jokerTiles?.join(','),
     props.wildcardTiles?.join(','),
     props.flipStack,
     props.flipTile,
+    props.flipBottomTaken,
     props.wallBreakIndex,
     props.tingHintEnabled,
-    props.bloodFlowBatches?.map(b => b.batchId).join(','),
-    props.bloodFlowCompact,
-    props.bloodFlowPresentationKey,
-    props.bloodFlowCue?.id,
-    props.bloodFlowHiddenRecords?.join('|'),
-    props.bloodFlowSourceEvent?.id,
-    props.bloodFlowOwnDraw?.sourceId,
-    props.bloodFlowOwnDraw?.x,
-    props.bloodFlowOwnDraw?.y,
     props.localSeat,
   ),
   // 常规对局（发牌、翻钻、摸牌、出牌、发财补牌、碰杠吃跑风）一律复用已有 InstancedMesh 与 GPU buffer，
@@ -678,7 +627,6 @@ watch(
     )
     tableTiles?.rebuild({ reuseInstances: !hasOverlayMeshes && !hadOverlayMeshes })
     hadOverlayMeshes = hasOverlayMeshes
-    bloodFlowWinEffects?.sync()
     invalidate()
   },
 )
@@ -688,9 +636,8 @@ watch(() => props.openingStage, (stage) => {
   invalidate()
 })
 
-// 骰子值/掷骰者变化（莲花麻将二次掷骰）只影响骰子动画，单独监听并请求重绘。
+// 骰子值/掷骰者变化（开局第二次掷骰）只影响骰子动画，单独监听并请求重绘。
 watch(() => props.diceValues.join(',') + '|' + props.diceThrowerIndex, () => invalidate())
-watch(() => props.kongWeather, () => invalidate())
 
 watch(() => props.dealerIndex, () => {
   tableScene?.updateMachineTexture()
@@ -728,8 +675,6 @@ onBeforeUnmount(() => {
    * 宁可少释放一次，也不要抛异常打断整页。
    */
   const teardown = () => {
-    kongWeather?.dispose()
-    bloodFlowWinEffects?.dispose()
     if (scene) clearDynamicScene()
     staticResources.forEach((resource) => resource.dispose?.())
     target?.dispose()

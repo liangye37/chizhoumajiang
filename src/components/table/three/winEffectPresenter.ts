@@ -21,6 +21,8 @@ interface WinEffectAnimation {
   outward: THREE.Vector3
   beam: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>
   beamGlow: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>
+  shockwaveInner: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>
+  shockwaveOuter: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>
   starburst: THREE.Sprite
   glow: THREE.Sprite
   diamonds: DiamondParticle[]
@@ -281,6 +283,46 @@ function getStarburstTexture() {
   return texture
 }
 
+// 桌面扩散冲击波光环纹理（内外双层光圈复用）
+const cachedShockwaveTextures = new Map<'gold' | 'anime', THREE.CanvasTexture>()
+function getShockwaveTexture() {
+  const key = props.themeName === 'llmAnime' ? 'anime' : 'gold'
+  const cached = cachedShockwaveTextures.get(key)
+  if (cached) return cached
+  const size = 128
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')!
+  const c = size / 2
+  const grad = ctx.createRadialGradient(c, c, c * .52, c, c, c)
+  if (key === 'anime') {
+    grad.addColorStop(0, 'rgba(120,226,255,0)')
+    grad.addColorStop(.58, 'rgba(120,226,255,.35)')
+    grad.addColorStop(.78, 'rgba(255,235,248,.96)')
+    grad.addColorStop(.92, 'rgba(255,118,176,.55)')
+    grad.addColorStop(1, 'rgba(255,118,176,0)')
+  } else {
+    grad.addColorStop(0, 'rgba(255,210,90,0)')
+    grad.addColorStop(.58, 'rgba(255,196,72,.32)')
+    grad.addColorStop(.78, 'rgba(255,248,210,.96)')
+    grad.addColorStop(.92, 'rgba(255,168,48,.52)')
+    grad.addColorStop(1, 'rgba(255,168,48,0)')
+  }
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, size, size)
+  const texture = own(new THREE.CanvasTexture(canvas))
+  texture.colorSpace = THREE.SRGBColorSpace
+  cachedShockwaveTextures.set(key, texture)
+  return texture
+}
+
+let shockwavePlaneGeometry: THREE.PlaneGeometry | null = null
+function getShockwaveGeometry() {
+  if (!shockwavePlaneGeometry) shockwavePlaneGeometry = own(new THREE.PlaneGeometry(1, 1))
+  return shockwavePlaneGeometry
+}
+
 // 金色菱形粒子几何体（八面体 = 立体菱形）。
 let diamondGeometry: THREE.BufferGeometry | null = null
 function getDiamondGeometry() {
@@ -362,6 +404,29 @@ function addWinEffect() {
   glow.scale.setScalar(.5)
   group.add(glow)
 
+  // 桌面双层扩散冲击波：胡牌落桌瞬间贴合台面高速外扩，强化空间打击感
+  const makeShockwaveMesh = (tint: number) => {
+    const mat = ownDynamic(new THREE.MeshBasicMaterial({
+      map: getShockwaveTexture(),
+      color: options.visual?.color ?? tint,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: !animeEffect,
+      side: THREE.DoubleSide,
+    }))
+    mat.userData.outlineParameters = { visible: false }
+    const mesh = new THREE.Mesh(getShockwaveGeometry(), mat)
+    mesh.rotation.x = -Math.PI / 2
+    mesh.position.set(anchor.x, anchor.y + .035, anchor.z)
+    mesh.scale.setScalar(.4)
+    group.add(mesh)
+    return mesh
+  }
+  const shockwaveInner = makeShockwaveMesh(animeEffect ? 0x7de8ff : 0xffe48a)
+  const shockwaveOuter = makeShockwaveMesh(animeEffect ? 0xff7eb6 : 0xff9838)
+
   // 大量金色菱形粒子：向四周 3D 散射（黄金比例均匀撒布）
   const diamondMaterial = ownDynamic(new THREE.MeshBasicMaterial({
     color: animeEffect ? 0xffffff : 0xffe9a8,
@@ -414,7 +479,7 @@ function addWinEffect() {
   dynamicGroups.push(group)
   winEffectAnimation = {
     startedAt: options.startedAt ?? performance.now(), anchor, burstAnchor, outward,
-    beam, beamGlow, starburst, glow, diamonds, winningTile,
+    beam, beamGlow, shockwaveInner, shockwaveOuter, starburst, glow, diamonds, winningTile,
     startPosition, startRotation, seatRotation,
     duration: props.winEffect.duration ?? WIN_EFFECT_DURATION,
     reducedMotion: Boolean(props.winEffect.reducedMotion),
@@ -443,9 +508,18 @@ function addWinEffect() {
     effect.beam.material.opacity = beamVis * (props.themeName === 'llmAnime' ? .92 : .8)*(options.visual?.intensity??1)
     effect.beamGlow.material.opacity = beamVis * (props.themeName === 'llmAnime' ? .62 : .32)*(options.visual?.intensity??1)
     const burstIn = THREE.MathUtils.smoothstep(progress, .08, .16)
-    const burstOut = 1 - THREE.MathUtils.smoothstep(progress, .3, .42)
-    effect.starburst.material.opacity = burstIn * burstOut * .85
-    effect.starburst.scale.setScalar(THREE.MathUtils.lerp(.4, options.visual?.starburstScale??3, burstIn) * (1 + (1 - burstOut) * .2))
+    const burstOut = 1 - THREE.MathUtils.smoothstep(progress, .3, .46)
+    effect.starburst.material.opacity = burstIn * burstOut * .9
+    effect.starburst.material.rotation = effect.reducedMotion ? 0 : progress * .52
+    effect.starburst.scale.setScalar(THREE.MathUtils.lerp(.45, options.visual?.starburstScale ?? 3.25, burstIn) * (1 + (1 - burstOut) * .22))
+    const ring1T = Math.max(0, Math.min(1, (progress - .08) / .34))
+    const ring1Ease = 1 - (1 - ring1T) ** 3
+    effect.shockwaveInner.material.opacity = (ring1T > 0 && ring1T < 1 ? (1 - ring1T) * .88 : 0) * (options.visual?.intensity ?? 1)
+    effect.shockwaveInner.scale.setScalar(THREE.MathUtils.lerp(.45, effect.reducedMotion ? 1.6 : 3.2, ring1Ease))
+    const ring2T = Math.max(0, Math.min(1, (progress - .13) / .42))
+    const ring2Ease = 1 - (1 - ring2T) ** 3
+    effect.shockwaveOuter.material.opacity = (ring2T > 0 && ring2T < 1 ? (1 - ring2T) * .64 : 0) * (options.visual?.intensity ?? 1)
+    effect.shockwaveOuter.scale.setScalar(THREE.MathUtils.lerp(.55, effect.reducedMotion ? 2.1 : 4.5, ring2Ease))
     const glowIn = THREE.MathUtils.smoothstep(progress, .3, .5)
     const glowOut = 1 - THREE.MathUtils.smoothstep(progress, .85, 1)
     effect.glow.material.opacity = glowIn * glowOut * .85

@@ -99,7 +99,7 @@ export interface RoomMeta {
 }
 
 export function createRoom(mode: MatchType, capacity: number, playerId?: string,
-  rulesetId: RuleVariant = 'lotus-classic', llmEnabled?: boolean): Promise<RoomInfo> {
+  rulesetId: RuleVariant = 'congyang', llmEnabled?: boolean): Promise<RoomInfo> {
   return request<RoomInfo>('/api/rooms', {
     method: 'POST',
     body: JSON.stringify({

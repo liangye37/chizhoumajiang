@@ -18,7 +18,7 @@ describe('非精白板按牌效取舍', () => {
   })
   it('红中当三万参与面子时保留它', () => {
     const hand: TileType[] = ['m1','m2','red','p2','p3','s5','s5','east']
-    expect(hand[chooseDiscardIndex(hand, jokers, () => 0, { exposedMelds: 2 })]).toBe('east')
+    expect(hand[chooseDiscardIndex(hand, ['m3'], () => 0, { exposedMelds: 2 })]).toBe('east')
   })
   it('白板为精牌时保护，兜底仍可选非精白板', () => {
     const hand: TileType[] = ['white','m1','s8']
@@ -46,21 +46,33 @@ describe('莲花麻将 AI 回合决策', () => {
     const hand: TileType[] = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'p2', 'p3', 'p4', 's7', 's7', 's7', 'east', 'east']
     expect(decideTurn(turnView(hand))).toEqual({ kind: 'win' })
   })
-  it('补杠优先于暗杠与弃牌', () => {
+  it('加杠已废止：碰过的牌不再补杠，正常弃牌', () => {
     const hand: TileType[] = ['east', 'east', 'north']
-    const melds = [{ type: 'peng', tile: 'east', tiles: ['east', 'east', 'east'] }]
+    const melds = [{ type: 'peng' as const, tile: 'east' as TileType, tiles: ['east', 'east', 'east'] as TileType[] }]
     const decision = decideTurn(turnView(hand, melds))
-    expect(decision.kind).toBe('added-kong')
+    expect(decision.kind).toBe('discard')
+  })
+  it('带杠且听所有牌时优先选择直杠', () => {
+    const hand: TileType[] = ['m1', 'm2', 'm3', 'p1', 'p2', 'p3', 's1', 's2', 's3', 'white']
+    const melds = [{ type: 'gang' as const, tile: 'east' as TileType, tiles: ['east', 'east', 'east', 'east'] as TileType[] }]
+    const decision = decideTurn(turnView(hand, melds, 1, false, ['white']))
+    expect(decision).toEqual({ kind: 'straight-kong' })
+  })
+  it('带杠且听部分牌时优先选择掷色子', () => {
+    const hand: TileType[] = ['m1', 'm2', 'm3', 'p1', 'p2', 'p3', 's1', 's2', 's3', 's7']
+    const melds = [{ type: 'gang' as const, tile: 'east' as TileType, tiles: ['east', 'east', 'east', 'east'] as TileType[] }]
+    const decision = decideTurn(turnView(hand, melds, 1, false, ['white']))
+    expect(decision).toEqual({ kind: 'roll-dice' })
   })
   it('暗杠（包含精牌）优先于弃牌', () => {
     const hand: TileType[] = ['m1', 'm1', 'm1', 'm1', 'm2', 'm3']
     const decision = decideTurn(turnView(hand))
     expect(decision).toEqual({ kind: 'concealed-kong', tile: 'm1' })
   })
-  it('乱风杠优先于弃牌', () => {
+  it('乱风杠已废止：东南西北齐也不出风杠，正常弃牌', () => {
     const hand: TileType[] = ['east', 'south', 'west', 'north', 'm2', 'm3']
     const decision = decideTurn(turnView(hand))
-    expect(decision).toEqual({ kind: 'wind-kong' })
+    expect(decision.kind).toBe('discard')
   })
   it('精牌可以按普通牌面暗杠', () => {
     const hand: TileType[] = ['white', 'white', 'white', 'white', 'm2', 'm3']
@@ -188,11 +200,11 @@ describe('弃牌启发式', () => {
     expect(hand[index]).toBe('north')
   })
 
-  it('开局阶段优先保留字牌，不因为孤张直接打出', () => {
+  it('开局阶段先打孤张字牌，保留成形的数牌搭子', () => {
+    // 乱风顺废止后字牌只剩刻子/将价值，孤立字牌不再享有早期保留加权。
     const hand: TileType[] = ['m1', 'm2', 'm3', 'm5', 'm6', 'm7', 'p1', 'p2', 'p3', 'p5', 'p6', 'east', 'south', 'white']
     const index = chooseDiscardIndex(hand, ['white'], () => 0, { exposedMelds: 0, earlyRound: true })
-    expect(hand[index]).not.toBe('east')
-    expect(hand[index]).not.toBe('south')
+    expect(hand[index]).toBe('east')
   })
 })
 
@@ -224,12 +236,12 @@ describe('莲花麻将 AI 杠决策评估', () => {
     const decision = decideTurn(turnView(hand, melds, 1))
     expect(decision.kind).not.toBe('added-kong')
   })
-  it('未听牌且牌河已见该牌时补杠', () => {
-    const hand: TileType[] = ['east', 'm5', 'm6', 'p3', 'p4', 's7', 's8', 's9', 'north', 'south', 'west', 'red', 'green']
-    const melds = [{ type: 'peng', tile: 'east', tiles: ['east', 'east', 'east'] }]
+  it('即使牌河已见该牌也禁止加杠', () => {
+    const hand: TileType[] = ['east', 'm5', 'm6', 'p3', 'p4', 's7', 's8', 's9', 'north', 'south', 'west', 'red', 'm9']
+    const melds = [{ type: 'peng' as const, tile: 'east' as TileType, tiles: ['east', 'east', 'east'] as TileType[] }]
     const publicTiles: TileType[] = ['east']
     const decision = decideTurn({ ...turnView(hand, melds, 1), publicTiles })
-    expect(decision.kind).toBe('added-kong')
+    expect(decision.kind).toBe('discard')
   })
 })
 

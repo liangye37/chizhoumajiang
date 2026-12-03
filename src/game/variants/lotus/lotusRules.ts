@@ -2,7 +2,7 @@
 // 与现行「莲花广麻」的 rules.ts 解耦：本局癞子（精）由开局翻牌动态决定，
 // 以 `jokers: TileType[]` 传入各判定函数。只做「看手牌 → 判定/番数」的纯函数，
 // 不触碰任何游戏状态，因此可独立单元测试。
-import type { TileType } from '../../core/contracts/types'
+import type { Meld, TileType } from '../../core/contracts/types'
 import { HONORS, SUITS, TILE_TYPES } from '../../core/rules/tiles'
 import { consumeTile, countTiles, firstRemainingTile, matchingCount } from '../../shared/rules/tileTools'
 import type { RuleEvaluationContext, RuleSet } from '../../core/rules/ruleset'
@@ -41,48 +41,9 @@ export function isSpecialTile(tile: TileType, jokers: TileType[]): boolean {
   return jokers.includes(tile) ? tile === RED_DRAGON : tile === GREEN_DRAGON
 }
 
-function generateRedSubstitutionCandidates(hand: TileType[], jokers: TileType[]) {
-  const jokerSet = new Set(jokers)
-  const wildcards = hand.filter((tile) => jokerSet.has(tile)).length
-  const candidates: Array<{ wildcards: number; fixedRedFaces: TileType[] }> = [{ wildcards, fixedRedFaces: [] }]
-  if (hand.includes(RED_DRAGON)) {
-    candidates.push({ wildcards, fixedRedFaces: [RED_DRAGON] })
-  }
-  return candidates
-}
-
-function applyFixedRedFaces(hand: TileType[], jokers: TileType[], fixedRedFaces: TileType[]): TileType[] {
-  const jokerSet = new Set(jokers)
-  const remaining = [...fixedRedFaces]
-  const result: TileType[] = []
-  for (const tile of hand) {
-    if (!jokerSet.has(tile)) {
-      if (tile === RED_DRAGON) {
-        const idx = remaining.indexOf(RED_DRAGON)
-        if (idx >= 0) {
-          result.push(remaining.splice(idx, 1)[0])
-          continue
-        }
-      }
-      result.push(tile)
-    }
-  }
-  return result
-}
-
-function expandRedAsJokerFace(hand: TileType[], jokers: TileType[]): TileType[][] {
-  const jokerSet = new Set(jokers)
-  if (!hand.includes(RED_DRAGON) || !jokers.length) return []
-  const existing = new Set(hand)
-  const results: TileType[][] = []
-  for (const joker of jokers) {
-    if (existing.has(joker)) continue
-    const base = hand.filter((tile) => !jokerSet.has(tile))
-    const idx = base.indexOf(RED_DRAGON)
-    if (idx >= 0) base.splice(idx, 1)
-    results.push([...base, joker])
-  }
-  return results
+/** 是否可发动「发财」补牌：手牌中持有非钻牌的发财。 */
+export function canUseGreenDraw(hand: readonly TileType[], jokers: readonly TileType[]): boolean {
+  return !jokers.includes(GREEN_DRAGON) && hand.includes(GREEN_DRAGON)
 }
 
 export function isJoker(tile: TileType, jokers: TileType[]): boolean {
@@ -137,10 +98,7 @@ function naturalTiles(hand: TileType[], jokers: TileType[], ordinaryJokers: Tile
   return hand.filter((tile, index) => !isJoker(tile, allJokers) || ordinaryIndexes.has(index))
 }
 
-// ── 平胡面子分解（乱风顺 / 三元顺 / 癞子补缺）──────────────────────────
-
-const WIND_CYCLE: TileType[] = ['east', 'south', 'west', 'north']
-const DRAGONS: TileType[] = ['red', 'green', 'white']
+// ── 平胡面子分解（刻子 / 数牌顺子 / 癞子补缺）──────────────────────────
 
 export type BasePattern = 'pinghu' | 'sevenPairs' | 'shiSanLan' | 'qiXing' | 'thirteenOrphans'
 
@@ -164,9 +122,8 @@ export function patternLabel(pattern: BasePattern) {
 /** 自然牌中序最低的一张（癞子面已从 naturals 中剔除，不会出现在 counts 中）。 */
 /**
  * 回溯分解：把自然牌拆成 needed 组面子，缺张用 jokers 张万能牌补齐。
- * 面子候选：①三张刻子（癞子补足）②数牌顺子（癞子补缺）③乱风顺（任意 3 种不同风）
- * ④三元顺（中发白）。以「序最低自然牌」为锚 + 消耗式递归，天然避免同一张牌被
- * 重复计入刻子与乱风。
+ * 面子候选：①三张刻子（癞子补足）②数牌顺子（癞子补缺）。
+ * 字牌（东南西北中发白）不可成顺，只能作刻子或将牌。
  */
 export function canMakeMelds(
   counts: Map<TileType, number>,
@@ -232,20 +189,6 @@ export function canMakeMelds(
         memo.set(signature, true)
         return true
       }
-    }
-  }
-
-  // (3) 三元顺：中发白组成一组面子（东南西北风不可成顺，只能作刻子或将牌）
-  if (DRAGONS.includes(tile)) {
-    let next = new Map(counts)
-    const missing: TileType[] = []
-    for (const dragon of DRAGONS) {
-      if ((next.get(dragon) || 0) > 0) next = consumeTile(next, dragon, 1)
-      else missing.push(dragon)
-    }
-    if (missing.length <= jokers + limitedJokers && fillMissing(missing, next)) {
-      memo.set(signature, true)
-      return true
     }
   }
 
@@ -433,105 +376,30 @@ export function isThirteenOrphans(
 /**
  * 完整胡牌判定。特殊牌型仅在门前清（exposedMeldCount === 0 且 14 张）时判定，
  * 优先级：十三幺(8) > 七星十三烂(4) > 十三烂(2) > 七对子(2) > 平胡(1)。
+ * 红中（非真钻时）仅作为本局钻牌牌面或红中本身的受限替身，不作为无限制万能牌。
  */
-function evaluateCorePattern(
-  naturals: TileType[],
-  wildcards: number,
-  exposedMeldCount: number,
-  jokers: TileType[],
-): PatternResult | null {
-  if (exposedMeldCount === 0 && naturals.length + wildcards === 14) {
-    if (isThirteenOrphans(naturals, [], [], [])) {
-      // fallback handled below when wildcards === 0
-    }
-    if (canThirteenOrphansWithWildcards(naturals, wildcards)) return { pattern: 'thirteenOrphans', fan: 8 }
-    if (canQiXingWithWildcards(naturals, wildcards)) return { pattern: 'qiXing', fan: 4 }
-    if (canShiSanLanWithWildcards(naturals, wildcards)) return { pattern: 'shiSanLan', fan: 2 }
-    if (canSevenPairsWithWildcards(naturals, wildcards)) return { pattern: 'sevenPairs', fan: 2 }
-  }
-  const neededMelds = 4 - exposedMeldCount
-  const remaining = [...naturals]
-  let wildcardCount = wildcards
-  for (let i = 0; i < exposedMeldCount; i += 1) {
-    const idx = remaining.findIndex((tile) => jokers.includes(tile))
-    if (idx >= 0) {
-      remaining.splice(idx, 1)
-      wildcardCount -= 1
-    }
-  }
-  if (remaining.length + wildcardCount !== neededMelds * 3 + 2) return null
-  if (canMakePinghu(remaining, wildcardCount, neededMelds)) return { pattern: 'pinghu', fan: 1 }
-  return null
-}
-
-function canSevenPairsWithWildcards(naturals: TileType[], wildcards: number): boolean {
-  let pairs = 0
-  let singles = 0
-  for (const count of countTiles(naturals).values()) {
-    if (count === 2) pairs += 1
-    else if (count === 4) pairs += 2
-    else if (count === 3) { pairs += 1; singles += 1 }
-    else if (count === 1) singles += 1
-  }
-  if (singles > wildcards) return false
-  const rem = wildcards - singles
-  return rem % 2 === 0 && pairs + singles + rem / 2 === 7
-}
-
-function canShiSanLanWithWildcards(naturals: TileType[], wildcards: number, requireSevenHonors = false): boolean {
-  if (naturals.length + wildcards !== 14 || !hasShiSanLanSpacing(naturals)) return false
-  const used = new Set<TileType>(naturals)
-  const memo = new Set<string>()
-  function dfs(rem: number): boolean {
-    if (rem === 0) return !requireSevenHonors || HONORS.every((h) => used.has(h))
-    const key = `${rem}:${[...used].sort().join(',')}`
-    if (memo.has(key)) return false
-    memo.add(key)
-    for (const tile of TILE_TYPES) {
-      if (!used.has(tile)) {
-        used.add(tile)
-        if (hasShiSanLanSpacing([...used]) && dfs(rem - 1)) return true
-        used.delete(tile)
-      }
-    }
-    return false
-  }
-  return dfs(wildcards)
-}
-
-function canQiXingWithWildcards(naturals: TileType[], wildcards: number): boolean {
-  return canShiSanLanWithWildcards(naturals, wildcards, true)
-}
-
-function canThirteenOrphansWithWildcards(naturals: TileType[], wildcards: number): boolean {
-  if (naturals.length + wildcards !== 14 || naturals.some((t) => !THIRTEEN_ORPHAN_TILES.includes(t))) return false
-  const counts = countTiles(naturals)
-  if (THIRTEEN_ORPHAN_TILES.some((t) => (counts.get(t) || 0) > 2)) return false
-  const missing = THIRTEEN_ORPHAN_TILES.filter((t) => (counts.get(t) || 0) === 0).length
-  const hasPair = THIRTEEN_ORPHAN_TILES.some((t) => (counts.get(t) || 0) === 2)
-  if (missing > wildcards) return false
-  const rem = wildcards - missing
-  return hasPair ? rem === 0 : rem === 1
-}
-
 export function evaluateBasePattern(
   hand: TileType[],
   exposedMeldCount: number,
   jokers: TileType[],
-  _ordinaryJokers: TileType[] = [],
-  _jokerSubstitutes: TileType[] = [],
+  ordinaryJokers: TileType[] = [],
+  jokerSubstitutes: TileType[] = computeJokerSubstitutes(jokers),
 ): PatternResult | null {
-  for (const candidate of generateRedSubstitutionCandidates(hand, jokers)) {
-    const filtered = applyFixedRedFaces(hand, jokers, candidate.fixedRedFaces)
-    const hit = evaluateCorePattern(filtered, candidate.wildcards, exposedMeldCount, jokers)
-    if (hit) return hit
+  const substitutes = jokerSubstitutes.length ? jokerSubstitutes : computeJokerSubstitutes(jokers)
+  const neededMelds = 4 - exposedMeldCount
+  if (neededMelds < 0 || hand.length !== neededMelds * 3 + 2) return null
+
+  if (exposedMeldCount === 0 && hand.length === 14) {
+    if (isThirteenOrphans(hand, jokers, ordinaryJokers, substitutes)) return { pattern: 'thirteenOrphans', fan: 8 }
+    if (isQiXingShiSanLan(hand, jokers, ordinaryJokers, substitutes)) return { pattern: 'qiXing', fan: 4 }
+    if (isShiSanLan(hand, jokers, ordinaryJokers, substitutes)) return { pattern: 'shiSanLan', fan: 2 }
+    if (isSevenPairs(hand, jokers, ordinaryJokers, substitutes)) return { pattern: 'sevenPairs', fan: 2 }
   }
-  for (const expanded of expandRedAsJokerFace(hand, jokers)) {
-    const jokerSet = new Set(jokers)
-    const wildcards = expanded.filter((t) => jokerSet.has(t)).length
-    const naturals = expanded.filter((t) => !jokerSet.has(t))
-    const hit = evaluateCorePattern(naturals, wildcards, exposedMeldCount, jokers)
-    if (hit) return hit
+
+  const naturals = naturalTiles(hand, jokers, ordinaryJokers, substitutes)
+  const { unrestricted, limited, limitedTiles } = wildcardCounts(hand, jokers, ordinaryJokers, substitutes)
+  if (canMakePinghu(naturals, unrestricted, neededMelds, limited, limitedTiles)) {
+    return { pattern: 'pinghu', fan: 1 }
   }
   return null
 }
@@ -542,20 +410,10 @@ export function isWinningHand(hand: TileType[], exposedMeldCount: number, jokers
 
 function canFormExactMelds(remaining: TileType[], neededMelds: number, jokers: TileType[]): boolean {
   if (remaining.length !== neededMelds * 3) return false
-  for (const candidate of generateRedSubstitutionCandidates(remaining, jokers)) {
-    const filtered = applyFixedRedFaces(remaining, jokers, candidate.fixedRedFaces)
-    const jokerSet = new Set(jokers)
-    const wildcards = filtered.filter((t) => jokerSet.has(t)).length + candidate.wildcards
-    const naturals = filtered.filter((t) => !jokerSet.has(t))
-    if (canMakeMelds(countTiles(naturals), wildcards, neededMelds)) return true
-  }
-  for (const expanded of expandRedAsJokerFace(remaining, jokers)) {
-    const jokerSet = new Set(jokers)
-    const wildcards = expanded.filter((t) => jokerSet.has(t)).length
-    const naturals = expanded.filter((t) => !jokerSet.has(t))
-    if (canMakeMelds(countTiles(naturals), wildcards, neededMelds)) return true
-  }
-  return false
+  const substitutes = computeJokerSubstitutes(jokers)
+  const naturals = naturalTiles(remaining, jokers, [], substitutes)
+  const { unrestricted, limited, limitedTiles } = wildcardCounts(remaining, jokers, [], substitutes)
+  return canMakeMelds(countTiles(naturals), unrestricted, neededMelds, limited, limitedTiles)
 }
 
 /**
@@ -604,6 +462,14 @@ export interface ScoreFlags {
   tianhu: boolean
   dihu: boolean
   paofengSuccess?: boolean
+  /** 掷色子翻牌直接胡或进入自动摸打后胡牌：整体 ×4（叠加原有杠倍率与庄家）。 */
+  diceKongWin?: boolean
+  /** 直杠特殊胜利（带杠听所有牌直接胜）：平胡自摸 ×8（叠加庄家与原有杠倍率）。 */
+  straightKongWin?: boolean
+  /** 胡牌者本局已完成的明杠（含补杠）次数，每次最终得分 +1 倍。 */
+  exposedKongCount?: number
+  /** 胡牌者本局已完成的暗杠次数，每次最终得分 +2 倍。 */
+  concealedKongCount?: number
 }
 
 export interface FanPattern {
@@ -687,11 +553,13 @@ export function scoreFan(
       settlement: openingWinPayments(),
     }
   }
-  const base = evaluateBasePattern(hand, exposedMeldCount, jokers, ordinaryJokers, jokerSubstitutes)
+  const base = flags.straightKongWin
+    ? { pattern: 'pinghu' as BasePattern, fan: 1 }
+    : evaluateBasePattern(hand, exposedMeldCount, jokers, ordinaryJokers, jokerSubstitutes)
   if (!base) return null
   let fan = base.fan
   const patterns: FanPattern[] = [{ label: PATTERN_LABELS[base.pattern], multiplier: base.fan }]
-  const selfDrawStyle = flags.selfDraw || flags.robbedKong || flags.kongBloom
+  const selfDrawStyle = flags.selfDraw || flags.robbedKong || flags.kongBloom || Boolean(flags.straightKongWin) || Boolean(flags.diceKongWin)
   if (selfDrawStyle) {
     fan *= 2
     patterns.push({ label: '自摸', multiplier: 2 })
@@ -720,6 +588,38 @@ export function scoreFan(
     settlement.dealerPays *= 2
     settlement.nonDealerPays *= 2
     settlement.total *= 2
+  }
+  if (flags.straightKongWin) {
+    fan *= 8
+    patterns.push({ label: '直杠', multiplier: 8 })
+    settlement.H *= 8
+    settlement.dealerPays *= 8
+    settlement.nonDealerPays *= 8
+    settlement.total *= 8
+  } else if (flags.diceKongWin) {
+    fan *= 4
+    patterns.push({ label: '掷色子', multiplier: 4 })
+    settlement.H *= 4
+    settlement.dealerPays *= 4
+    settlement.nonDealerPays *= 4
+    settlement.total *= 4
+  }
+  const exposedKongs = Math.max(0, flags.exposedKongCount ?? 0)
+  const concealedKongs = Math.max(0, flags.concealedKongCount ?? 0)
+  const kongExtra = exposedKongs + concealedKongs * 2
+  if (kongExtra > 0) {
+    const kongMultiplier = 1 + kongExtra
+    fan *= kongMultiplier
+    const kongLabel = exposedKongs > 0 && concealedKongs > 0
+      ? `杠牌(明${exposedKongs}暗${concealedKongs})`
+      : exposedKongs > 0
+        ? (exposedKongs > 1 ? `明杠(${exposedKongs}次)` : '明杠')
+        : (concealedKongs > 1 ? `暗杠(${concealedKongs}次)` : '暗杠')
+    patterns.push({ label: kongLabel, multiplier: kongMultiplier })
+    settlement.H *= kongMultiplier
+    settlement.dealerPays *= kongMultiplier
+    settlement.nonDealerPays *= kongMultiplier
+    settlement.total *= kongMultiplier
   }
   return {
     fan,
@@ -832,6 +732,91 @@ export function concealedKongs(hand: TileType[], _jokers: TileType[]): TileType[
   return TILE_TYPES.filter((tile) => matchingCount(hand, tile) === 4)
 }
 
+/** 统计已放倒的明杠与暗杠数量。 */
+export function countKongMelds(melds: readonly Meld[]): number {
+  return melds.filter((meld) => (meld.type === 'gang' && !meld.pending) || meld.type === 'angang').length
+}
+
+export interface KongDiceEligibility {
+  /** 是否满足发动「掷色子」条件（有杠且只差一张牌即可胡牌）。 */
+  canRollDice: boolean
+  /** 是否同时满足发动「直杠」条件（听所有牌）。 */
+  canStraightKong: boolean
+  /** 若当前尚无已放倒的杠，点击掷色子/直杠时必须先强制放倒的暗杠牌面。 */
+  autoConcealedKongTile: TileType | null
+  /** 满足条件时的听牌列表。 */
+  waits: TileType[]
+}
+
+/**
+ * 判定摸牌后的手牌是否满足「掷色子 / 直杠」发动条件：
+ * 1. 已有至少 1 个已放倒的明/暗杠（因第 1 杠不补牌，摸牌后手牌为 13 - 3 * exposedMelds 张）：
+ *    只要这批手牌只差 1 张就能胡牌即满足；若听所有牌则同时可「直杠」。
+ * 2. 尚无已放倒的杠，但手里握有尚未放倒的暗杠（摸牌后手牌为 14 - 3 * exposedMelds 张）：
+ *    枚举手中每一组 4 张同牌，若强制放倒该暗杠后余下手牌（13 - 3 * (exposedMelds + 1) 张）
+ *    只差 1 张即可胡牌，则满足条件（多个暗杠候选时优先选能直杠、其次听口最多的）。
+ */
+export function evaluateKongDiceEligibility(
+  hand: readonly TileType[],
+  melds: readonly Meld[],
+  jokers: TileType[],
+  jokerSubstitutes: TileType[] = computeJokerSubstitutes(jokers),
+): KongDiceEligibility {
+  const exposedMelds = melds.filter((meld) => meld.type !== 'flower').length
+  const kongCount = countKongMelds(melds)
+
+  if (kongCount >= 1) {
+    if (hand.length !== 13 - 3 * exposedMelds) {
+      return { canRollDice: false, canStraightKong: false, autoConcealedKongTile: null, waits: [] }
+    }
+    const handCopy = [...hand]
+    const waits = waitingTiles(handCopy, exposedMelds, jokers, jokerSubstitutes)
+    if (!waits.length) {
+      return { canRollDice: false, canStraightKong: false, autoConcealedKongTile: null, waits: [] }
+    }
+    return {
+      canRollDice: true,
+      canStraightKong: coversAllDraws(waits, handCopy),
+      autoConcealedKongTile: null,
+      waits,
+    }
+  }
+
+  if (hand.length !== 14 - 3 * exposedMelds) {
+    return { canRollDice: false, canStraightKong: false, autoConcealedKongTile: null, waits: [] }
+  }
+  const candidates = concealedKongs([...hand], jokers)
+  let best: KongDiceEligibility | null = null
+  for (const tile of candidates) {
+    let removed = 0
+    const remaining: TileType[] = []
+    for (const item of hand) {
+      if (item === tile && removed < 4) {
+        removed += 1
+      } else {
+        remaining.push(item)
+      }
+    }
+    if (removed !== 4 || remaining.length !== 13 - 3 * (exposedMelds + 1)) continue
+    const waits = waitingTiles(remaining, exposedMelds + 1, jokers, jokerSubstitutes)
+    if (!waits.length) continue
+    const candidate: KongDiceEligibility = {
+      canRollDice: true,
+      canStraightKong: coversAllDraws(waits, remaining),
+      autoConcealedKongTile: tile,
+      waits,
+    }
+    if (
+      !best
+      || (candidate.canStraightKong && !best.canStraightKong)
+      || (candidate.canStraightKong === best.canStraightKong && candidate.waits.length > best.waits.length)
+    ) {
+      best = candidate
+    }
+  }
+  return best ?? { canRollDice: false, canStraightKong: false, autoConcealedKongTile: null, waits: [] }
+}
+
 /** 东南西北风不可风杠放倒。 */
 export function windKong(_hand: TileType[], _jokers: TileType[]): boolean {
   return false
@@ -902,21 +887,8 @@ export const LOTUS_RULESET: RuleSet = {
       points: dealer ? 200 : 100,
       details: [{ label: '平胡', multiplier: 1 }],
     }),
-    applyKongScore: (players, kongPlayerIndex, type, fromIndex = null) => {
-      const payers = type === 'discard'
-        ? [fromIndex]
-        : players.map((_, index) => index).filter((index) => index !== kongPlayerIndex)
-      const payment = type === 'concealed' ? 200 : 100
-      const validPayers = payers.filter((index): index is number => Number.isInteger(index) && index !== kongPlayerIndex)
-      validPayers.forEach((index) => {
-        players[index].score -= payment
-        players[kongPlayerIndex].score += payment
-      })
-      return [
-        { playerIndex: kongPlayerIndex, amount: payment * validPayers.length },
-        ...validPayers.map((playerIndex) => ({ playerIndex, amount: -payment })),
-      ].filter(({ amount }) => amount !== 0)
-    },
+    // 杠牌不即时收取积分，仅在胡牌时按明/补杠 +1 倍、暗杠 +2 倍计入最终得分。
+    applyKongScore: () => [],
     applyWinScore: (players, winnerIndex, points, _payerIndex = null, dealerIndex = null) => {
       let total = 0
       players.forEach((player, index) => {

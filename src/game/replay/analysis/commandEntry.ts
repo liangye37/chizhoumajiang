@@ -1,6 +1,6 @@
 // 权威命令条目：把「动作」折成可重跑的记录条目（§6、§10.6）。
 //
-// 为什么单独抽出来：这份映射原本只写在单机录制路径（`useBloodFlowGame.analysisCommandEntry`），
+// 为什么单独抽出来：这份映射原本只写在单机录制路径，
 // 而联机权威端（引擎侧，见 engine.ts 的 `recordCommands`）也需要**逐字相同**的条目 ——
 // §10.6 的第一个根因正是「两个写入方、两套写法」（一边存牌码、一边存中文显示名），
 // 比较时必然假性失配。两处共用同一个函数，格式就不会再各自漂移。
@@ -9,7 +9,7 @@ import type { AnalysisReproduction } from './types'
 /** 记录条目：与 `AnalysisReproduction.commands` 的元素同型（单一事实来源）。 */
 export type AnalysisCommandEntry = NonNullable<AnalysisReproduction['commands']>[number]
 
-/** 动作载荷：引擎的 `BloodFlowAction` 与网络报文里的动作都是这个形状。 */
+/** 动作载荷：本地引擎的动作对象与网络报文里的动作都是这个形状。 */
 interface ActionPayload {
   kind?: unknown
   tile?: unknown
@@ -48,7 +48,7 @@ export function commandEntryFromAction(seat: number, action: unknown, options: C
   // 吃/杠不带单张 tile，必须把组合记下来，否则复现时只能按 kind 取第一个候选（实测会吃错组合）
   const combination = Array.isArray(payload.tiles) ? payload.tiles : Array.isArray(payload.meld) ? payload.meld : null
   if (combination?.length) entry.tiles = combination.filter((tile): tile is string => typeof tile === 'string')
-  // 手牌下标：血流/联机报文用 `index`，翻精癞子的动作对象用 `handIndex` —— 同一个语义，两种写法都认。
+  // 手牌下标：联机报文用 `index`，翻钻癞子的动作对象用 `handIndex` —— 同一个语义，两种写法都认。
   const handIndex = typeof payload.index === 'number' ? payload.index : payload.handIndex
   if (typeof handIndex === 'number') entry.handIndex = handIndex
   if (typeof payload.discardIndex === 'number') entry.discardIndex = payload.discardIndex

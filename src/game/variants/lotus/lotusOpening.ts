@@ -8,6 +8,7 @@ import type { RuleSet } from '../../core/rules/ruleset'
 import type { LotusEndGameOptions, LotusGameState } from './lotusState'
 import {
   buildDrawOrderWall,
+  buildDrawOrderWallSlots,
   buildRingWall,
   removeFlipStack,
   resolveFlip,
@@ -67,6 +68,8 @@ export function createLotusOpening(options: LotusOpeningOptions) {
 
   function resetPlayers() {
     state.paofengSeat.value = null
+    state.diceLockedSeats.value = []
+    state.turnForbidDice.value = false
     resetLocalPlayers(state, 2000, options.playerSeeds, options.humanPlayerSeed)
   }
 
@@ -131,14 +134,18 @@ export function createLotusOpening(options: LotusOpeningOptions) {
     const firstThrower = hasEstablishedDealer ? state.dealer.value : Math.floor(Math.random() * 4)
     state.diceThrowerIndex.value = firstThrower
     state.flipTile.value = null
+    state.flipBottomTile.value = null
     state.jokerTiles.value = []
     state.wildcardTiles.value = ['red']
     state.flipStack.value = null
+    state.openingStack.value = null
+    state.wallSlots.value = []
     state.flipSeat.value = null
     state.firstDice.value = null
     state.secondDice.value = null
     state.wallBreakIndex.value = 0
     state.roundFirstDiscard.value = true
+    state.diceLockedSeats.value = []
 
     if (startOptions.waitForTableReady) {
       await startOptions.waitForTableReady()
@@ -180,11 +187,12 @@ export function createLotusOpening(options: LotusOpeningOptions) {
     if (currentSequence !== sequence) return
 
     // 翻钻：从投骰者下家面前牌堆从左向右按较小点数 M 翻出指示牌
-    const { flipSeat, flipStack, flipTile, jokers } = resolveFlip(ring, secondThrower, secondDice)
+    const { flipSeat, flipStack, flipTile, flipBottomTile, jokers } = resolveFlip(ring, secondThrower, secondDice)
     state.flipSeat.value = flipSeat
     state.wall.value = removeFlipStack(ring, flipStack)
     state.flipStack.value = flipStack
     state.flipTile.value = flipTile
+    state.flipBottomTile.value = flipBottomTile
     state.jokerTiles.value = jokers
     state.openingStage.value = 'flip'
     options.announce(`翻钻 ${tileName(flipTile)}，钻牌为 ${jokers.map(tileName).join('、')}`)
@@ -193,11 +201,13 @@ export function createLotusOpening(options: LotusOpeningOptions) {
 
     // 开门：从投骰者面前牌堆从右向左保留 T 墩，从此人开始顺时针摸牌
     const openingStack = resolveOpeningFromDice(secondThrower, secondDice)
+    state.openingStack.value = openingStack
     state.wall.value = buildDrawOrderWall(ring, openingStack, flipStack)
+    state.wallSlots.value = buildDrawOrderWallSlots(ring, openingStack, flipStack)
     state.wallBreakIndex.value = wallBreakIndexForOpeningStack(openingStack, flipStack)
 
     // 分析记录（P1 §6）：**重跑起点**在这里交出。此后 `state.wall` 会被发出去、`state.players`
-    // 会被发牌改写，局末再读它们拿到的是终局状态（不是复现起点）—— 血流在同一个地方踩过坑。
+    // 会被发牌改写，局末再读它们拿到的是终局状态（不是复现起点）。
     options.onRoundPrepared?.({
       ringWall: [...ring],
       firstDice: (firstDice ?? secondDice) as [number, number],

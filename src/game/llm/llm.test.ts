@@ -278,24 +278,25 @@ describe('buildDecisionRequest：候选枚举与特征', () => {
     }
   })
 
-  it('莲花：有东南西北时出乱风杠候选；suggestion 存在', () => {
+  it('翻钻：东南西北时不再出乱风杠候选（风杠已废止）', () => {
     const input = baseInput({
       ruleCode: 'lotus-legacy', hand: ['east', 'south', 'west', 'north', 'm3', 'm3', 'm5'],
       jokerTiles: ['m5', 'm6'], wildcardTiles: ['white'],
     })
     const built = buildDecisionRequest(input)
-    expect(built.request?.candidates.some((c) => c.action.kind === 'wind-kong')).toBe(true)
+    expect(built.request?.candidates.some((c) => c.action.kind === 'wind-kong')).toBe(false)
     expect(built.request?.engineSuggestion).toBeTruthy()
   })
 
-  it('莲花：四面听东南西北时不向所有模型提供破坏听牌的风杠候选', () => {
+  it('翻钻：东南西北四风不再产生风杠候选，也不影响弃牌候选', () => {
     const hand = ['s3', 's4', 's5', 'east', 'south', 'west', 'north', 'p9'] as never
     const built = buildDecisionRequest(baseInput({
       ruleCode: 'lotus-legacy', hand, exposedMelds: 2, visibleTiles: hand,
       jokerTiles: [], wildcardTiles: ['white'],
     }))
     expect(built.request?.candidates.some((candidate) => candidate.action.kind === 'wind-kong')).toBe(false)
-    expect(built.request?.candidates.find((candidate) => candidate.label === '出9筒')?.features.ready).toBe(true)
+    // 乱风顺废止后四张风牌不再是现成面子，出 9 筒（只剩 s3-s5 一顺 + 风牌）不成听。
+    expect(built.request?.candidates.some((candidate) => candidate.label === '出9筒')).toBe(true)
   })
 
   it('候选特征回填：听口明细 + 剩余张数（含自己手牌的可见计数）', () => {
@@ -307,7 +308,7 @@ describe('buildDecisionRequest：候选枚举与特征', () => {
     expect(discard?.features.waits).toEqual(expect.arrayContaining([{ tile: '2条', remaining: 2 }]))
   })
 
-  it('保护广麻白板与莲花双精，但允许非精白板候选', () => {
+  it('保护白板与翻钻双钻，但允许非钻白板候选', () => {
     const classic = buildDecisionRequest(baseInput({ hand: ['white', 'm3', 'm5'] }))
     expect(classic.request?.candidates.map((candidate) => candidate.label)).not.toContain('出白板')
 
@@ -327,10 +328,10 @@ describe('buildDecisionRequest：候选枚举与特征', () => {
     }))
     const discards = built.request?.candidates.filter((candidate) => candidate.action.kind === 'discard') ?? []
     expect(discards).toHaveLength(2)
-    expect(discards.every((candidate) => candidate.features.risks.some((risk) => risk.includes('癞子/精牌')))).toBe(true)
+    expect(discards.every((candidate) => candidate.features.risks.some((risk) => risk.includes('癞子/钻牌')))).toBe(true)
   })
 
-  it('莲花麻将特殊牌型听牌由规则引擎标注', () => {
+  it('翻钻玩法特殊牌型听牌由规则引擎标注', () => {
     const hand = ['m1', 'm1', 'm2', 'm2', 'm3', 'm3', 'p1', 'p1', 'p2', 'p2', 's1', 's1', 'east', 'south'] as never
     const built = buildDecisionRequest(baseInput({
       ruleCode: 'lotus-legacy', hand, visibleTiles: hand,
@@ -348,7 +349,7 @@ describe('isActionLegal：动作合法性复核（§8.2 表）', () => {
     expect(isActionLegal(input, { kind: 'discard', handIndex: 3 })).toBe(false)
   })
 
-  it('有普通牌时二次校验拒绝弃癞子或精牌', () => {
+  it('有普通牌时二次校验拒绝弃癞子或钻牌', () => {
     expect(isActionLegal(baseInput({
       ruleCode: 'lotus-legacy', hand: ['m5', 'white', 'm3'],
       jokerTiles: ['m5', 'm6'], wildcardTiles: ['white'],
@@ -360,7 +361,7 @@ describe('isActionLegal：动作合法性复核（§8.2 表）', () => {
     }), { kind: 'discard', handIndex: 0 })).toBe(false)
   })
 
-  it('二次校验拒绝会拆掉四面听的风杠', () => {
+  it('二次校验拒绝风杠（风杠已废止）', () => {
     const hand = ['s3', 's4', 's5', 'east', 'south', 'west', 'north', 'p9'] as never
     expect(isActionLegal(baseInput({
       ruleCode: 'lotus-legacy', hand, exposedMelds: 2, visibleTiles: hand,
@@ -387,7 +388,7 @@ describe('prompt 构建', () => {
   it('包含候选编号、默认参考与自由牌桌台词约束', () => {
     const built = buildDecisionRequest(baseInput())
     const prompt = buildPrompt('稳健', built.request!)
-    expect(prompt.system).toContain('你是莲花广麻牌桌上的牌友')
+    expect(prompt.system).toContain('你是池州麻将牌桌上的牌友')
     expect(prompt.system).not.toContain('广东麻将桌上的牌友')
     expect(prompt.user).toContain('【候选动作】')
     expect(prompt.user).toContain('A1')
@@ -450,12 +451,12 @@ describe('prompt 构建', () => {
     expect(prompt).not.toContain('下家：「明杠：7万×4」')
   })
 
-  it('莲花广麻明确只支持标准牌型，禁止追逐七对等其他玩法牌型', () => {
+  it('池州麻将明确只支持标准牌型，禁止追逐七对等其他玩法牌型', () => {
     const built = buildDecisionRequest(baseInput({
       publicTiles: ['m1'], upperLastDiscard: 'm1',
     }))
     const prompt = buildPrompt('稳健', built.request!)
-    expect(prompt.system).toContain('你是莲花广麻牌桌上的牌友')
+    expect(prompt.system).toContain('你是池州麻将牌桌上的牌友')
     expect(prompt.user).toContain('唯一支持的胡牌结构是标准 4 面子+1 将')
     expect(prompt.user).toContain('不支持七对、十三幺、十三烂、七星十三烂')
     expect(prompt.user).toContain('弃牌无需考虑点炮风险')
@@ -463,14 +464,14 @@ describe('prompt 构建', () => {
     expect(prompt.user).not.toContain('安全度：')
   })
 
-  it('莲花麻将使用双精牌与白板受限替代规则，并允许指定特殊牌型', () => {
+  it('翻钻玩法使用双钻牌与白板受限替代规则，并允许指定特殊牌型', () => {
     const built = buildDecisionRequest(baseInput({
       ruleCode: 'lotus-legacy', hand: ['m3', 'm4', 'm5'], jokerTiles: ['m5'], wildcardTiles: ['white'],
     }))
     const prompt = buildPrompt('稳健', built.request!)
-    expect(prompt.system).toContain('你是莲花麻将牌桌上的牌友')
-    expect(prompt.user).toContain('翻出的牌面及其同序下一张均为精牌')
-    expect(prompt.user).toContain('白板只能替代上述精牌面或白板本身')
+    expect(prompt.system).toContain('你是池州麻将（翻钻）牌桌上的牌友')
+    expect(prompt.user).toContain('翻出的牌面及其同序下一张均为钻牌')
+    expect(prompt.user).toContain('白板只能替代上述钻牌面或白板本身')
     expect(prompt.user).toContain('支持的特殊牌型：七对、十三幺、十三烂、七星十三烂')
     expect(prompt.user).not.toContain('不支持七对')
     expect(prompt.user.slice(prompt.user.indexOf('【输出】'))).not.toMatch(/"choice"\s*:/)
@@ -612,7 +613,7 @@ describe('llm 配置 v2（多预置 + 座位分配）', () => {
   it('JSON 导入拒绝坏格式、未知版本和重复 id，并忽略文件内 Key', () => {
     expect(() => parseLlmSettingsJson('{broken')).toThrow('JSON 格式无效')
     expect(() => parseLlmSettingsJson(JSON.stringify({ kind: 'other', version: 1, settings: {} })))
-      .toThrow('不是受支持的莲花广麻大模型配置文件')
+      .toThrow('不是受支持的池州麻将大模型配置文件')
 
     const parsed = JSON.parse(serializeLlmSettings({
       enabled: true,

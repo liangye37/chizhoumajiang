@@ -130,8 +130,14 @@ export function createDicePresenter(options: DicePresenterOptions) {
     lastStage = 'dice'
     const progress = Math.min(1, Math.max(0, (time - startedAt) / 1050))
     const travel = 1 - (1 - progress) ** 2
+    const activeValues = options.getValues()
+    const singleDie = activeValues.length === 1
     dice.forEach((die, index) => {
-      const side = index === 0 ? -1 : 1
+      const visibleDie = !singleDie || index === 0
+      die.visible = visibleDie
+      if (shadowPlanes[index]) shadowPlanes[index]!.visible = visibleDie
+      if (!visibleDie) return
+      const side = singleDie ? 0 : (index === 0 ? -1 : 1)
       const throwPoint = pointFromSeat(options.getThrowerIndex(), side * (.58 + .22 * travel), THREE.MathUtils.lerp(5.2, .2, travel) + side * .1)
       die.position.set(throwPoint.x, DICE_LANDING_Y, throwPoint.z + options.tileLayerZ)
       const arc = Math.sin(Math.PI * Math.min(progress / .82, 1)) * 2.6
@@ -140,7 +146,7 @@ export function createDicePresenter(options: DicePresenterOptions) {
       die.position.y += arc + bounce
       const settleStart = .72
       if (progress < settleStart) die.quaternion.copy(rollingQuaternion(index, progress))
-      else die.quaternion.copy(rollingQuaternion(index, settleStart)).slerp(settledQuaternion(options.getValues()[index] || 1), (progress - settleStart) / (1 - settleStart))
+      else die.quaternion.copy(rollingQuaternion(index, settleStart)).slerp(settledQuaternion(activeValues[index] || 1), (progress - settleStart) / (1 - settleStart))
       if (shadowPlanes[index]) {
         shadowPlanes[index]!.position.set(
           die.position.x + CONTACT_SHADOW_OFFSET_X,

@@ -1,12 +1,29 @@
 // 「莲花麻将」回合/响应编排。弃牌响应优先级：胡 > 杠 > 碰 > 吃（仅下家），单响拦胡。
 import { removeLastDiscard } from '../../core/rules/actions'
 import { performDiscardGang, performPeng, type ActionContext } from '../../core/rules/actions'
-import { sortTilesWithJokers } from '../../core/rules/tiles'
+import { sortTilesWithJokers, tileName } from '../../core/rules/tiles'
 import { PACE_MS } from '../../core/local/localGameConfig'
 import type { TileType } from '../../core/contracts/types'
 import type { LotusController, LotusHuAction, LotusTurnContext } from './lotusControllers'
-import { canChi, canWinOnDiscard, findPaofengPair, isSpecialTile, matchingCount, type ChiMeld, LOTUS_RULESET, windKong } from './lotusRules'
-import { DEAD_WALL_TILES } from './lotusWall'
+import {
+  canChi,
+  canUseGreenDraw,
+  canWinOnDiscard,
+  countKongMelds,
+  evaluateKongDiceEligibility,
+  findPaofengPair,
+  matchingCount,
+  type ChiMeld,
+  LOTUS_RULESET,
+  windKong,
+} from './lotusRules'
+import {
+  buildRemainingPhysicalStacks,
+  countRemainingPhysicalStacks,
+  diceCountForRemainingStacks,
+  isLotusWallExhausted,
+  selectDiceFlipFromTail,
+} from './lotusWall'
 import type { LotusEndGameOptions, LotusGameState } from './lotusState'
 import type { LotusTurnAction } from './lotusControllers'
 import { createTurnRunner, type TurnOptions } from '../../shared/runtime/turnRunner'
@@ -28,6 +45,19 @@ interface LotusTurnOrchestratorOptions {
   tableContext: ActionContext
   structuralMeldCount(playerIndex: number): number
   drawFor(playerIndex: number, fromTail?: boolean): Promise<boolean>
+  /** 从牌头直接摸一张牌（不触发发财补摸，供掷色子自动摸打锁定态使用）。 */
+  takeHeadTileDirect?: () => TileType | null
+  /** 掷色子动画等待（可选，instant/无头模式可跳过）。 */
+  playDiceAnimation?: (playerIndex: number, dice: number[]) => Promise<void>
+  /** 自动摸打落牌间隔（可选）。 */
+  waitAutoStep?: () => Promise<void>
+  /** 发财置旁后补摸间隔（可选，instant/无头模式可跳过）。 */
+  waitGreenDraw?: () => Promise<void>
+  /** 单颗骰子随机源（1..6，测试可注入确定性值）。 */
+  rollDie?: () => number
+  /** 回放钩子：掷色子翻牌与自动摸打产生的摸牌/出牌事件。 */
+  onAutoDraw?: (playerIndex: number, tile: TileType, fromTail: boolean) => void
+  onAutoDiscard?: (playerIndex: number, tile: TileType, id: number) => void
   performConcealedKong(playerIndex: number, tile: TileType, options?: { noContinue?: boolean }): Promise<void>
   performWindKong(playerIndex: number): Promise<void>
   declareAddedKong(playerIndex: number, meldIndex: number, tile: TileType): void
@@ -89,7 +119,81 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
     )
   }
 
+  function emitLockedAutoDiscard(playerIndex: number, tile: TileType) {
+    const player = state.players[playerIndex]
+    const id = Date.now()
+    player.discards.push(tile)
+    player.drawnTileIndex = -1
+    state.lastDiscard.value = { tile, from: playerIndex, id }
+    options.onAutoDiscard?.(playerIndex, tile, id)
+    options.tableContext.playSound('dapai.mp3', 0.8)
+    state.phase.value = 'checking'
+    // 掷色子翻出后自动打出及后续自动摸打出的牌：不触发发财补摸，别家不能碰/杠，直接进入下家回合。
+    options.later(() => { void beginTurn((playerIndex + 1) % state.players.length) }, PACE_MS.afterDiscardToNextTurn)
+  }
+
+  async function runLockedAutoTurn(playerIndex: number) {
+    if (hasSettled()) return
+    state.currentPlayer.value = playerIndex
+    state.phase.value = 'drawing'
+    state.actionPrompt.value = null
+    state.selectedIndex.value = -1
+    state.userDrewThisTurn.value = false
+    clearDrawSource()
+
+    const takeHead = options.takeHeadTileDirect ?? (() => {
+      if (isLotusWallExhausted(state.wall.value, state.wallSlots.value)) return null
+      state.wallHeadDrawn.value += 1
+      if (state.wallSlots.value.length === state.wall.value.length) {
+        state.wallSlots.value.shift()
+      }
+      return state.wall.value.shift() ?? null
+    })
+    const drawnTile = takeHead()
+    if (!drawnTile) {
+      options.endDraw()
+      return
+    }
+    const player = state.players[playerIndex]
+    player.hand = [...player.hand, drawnTile]
+    player.drawnTileIndex = player.hand.length - 1
+    options.onAutoDraw?.(playerIndex, drawnTile, false)
+    options.tableContext.playSound('give.mp3', 0.7)
+
+    const canWin = ruleset.win.isWinningHand(player.hand, options.structuralMeldCount(playerIndex), {
+      jokers: state.jokerTiles.value,
+      jokerSubstitutes: state.wildcardTiles.value,
+    })
+    if (canWin) {
+      interruptFollow()
+      const caughtPaofengSeat = state.paofengSeat.value !== null && playerIndex !== state.paofengSeat.value
+        ? state.paofengSeat.value
+        : undefined
+      if (caughtPaofengSeat !== undefined) {
+        state.paofengSeat.value = null
+        options.announce(`${player.name} 捉!`, 'red')
+      }
+      options.endGame(playerIndex, {
+        selfDraw: true,
+        diceKongWin: true,
+        winTile: drawnTile,
+        winHand: [...player.hand],
+        ...(caughtPaofengSeat !== undefined ? { caughtPaofengSeat } : {}),
+      })
+      return
+    }
+
+    if (options.waitAutoStep) {
+      await options.waitAutoStep()
+      if (hasSettled()) return
+    }
+    // 自动摸打：不能胡、不能补发财、不能杠，直接打出刚刚摸到的牌
+    player.hand = player.hand.slice(0, -1)
+    emitLockedAutoDiscard(playerIndex, drawnTile)
+  }
+
   function beginTurn(playerIndex: number, turnOptions: TurnOptions = {}) {
+    state.turnForbidDice.value = Boolean(turnOptions.forbidDice)
     if (state.paofengSeat.value === playerIndex && !hasSettled()) {
       const pfPlayer = state.players[playerIndex]
       const winHand = [...pfPlayer.hand, ...(pfPlayer.paofengPair ?? [])]
@@ -101,6 +205,9 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
         winHand,
       })
       return
+    }
+    if (state.diceLockedSeats.value.includes(playerIndex) && !hasSettled()) {
+      return runLockedAutoTurn(playerIndex)
     }
     return runner.beginTurn(playerIndex, turnOptions)
   }
@@ -197,6 +304,7 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
       .filter(({ playerIndex, count, chiOptions }) => (
         playerIndex !== from
         && playerIndex !== state.paofengSeat.value
+        && !state.diceLockedSeats.value.includes(playerIndex)
         && (count >= 2 || chiOptions.length > 0)
       ))
       // 全局优先级：杠(1) > 碰(2) > 吃(3)，同级再按座位距离（对齐后端 find_claims）。
@@ -250,9 +358,13 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
     const decided = decisions.get(claimant.playerIndex)
     if (decided) {
       if (decided.kind === 'gang' && claimant.canGang) {
+        const hadKongBefore = countKongMelds(state.players[claimant.playerIndex].melds) > 0
         interruptFollow()
         performDiscardGang(options.tableContext, claimant.playerIndex, tile, from)
-        options.later(() => { void beginTurn(claimant.playerIndex, { fromTail: true }) }, PACE_MS.afterClaimGang)
+        options.later(
+          () => { void beginTurn(claimant.playerIndex, hadKongBefore ? { fromTail: true } : { skipDraw: true }) },
+          PACE_MS.afterClaimGang,
+        )
         return
       }
       if (decided.kind === 'peng' && claimant.canPeng) {
@@ -283,6 +395,7 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
         upperLastDiscard: upperLastDiscardFor(claimant.playerIndex),
         earlyRound: earlyRoundFor(claimant.playerIndex),
         wallCount: state.wall.value.length,
+        remainingStacks: countRemainingPhysicalStacks(state.wall.value, state.wallSlots.value),
       }
     const action = await options.controllers[claimant.playerIndex].requestClaim(ctx)
     if (hasSettled()) return
@@ -290,15 +403,17 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
     switch (action.kind) {
       case 'pass':
         return offerNextClaim(remainingClaims, tile, from, decisions)
-      case 'gang':
+      case 'gang': {
         if (!claimant.canGang) return offerNextClaim(remainingClaims, tile, from, decisions)
+        const hadKongBefore = countKongMelds(state.players[claimant.playerIndex].melds) > 0
         interruptFollow()
         performDiscardGang(options.tableContext, claimant.playerIndex, tile, from)
         options.later(
-          () => { void beginTurn(claimant.playerIndex, { fromTail: true }) },
+          () => { void beginTurn(claimant.playerIndex, hadKongBefore ? { fromTail: true } : { skipDraw: true }) },
           PACE_MS.afterClaimGang,
         )
         return
+      }
       case 'peng':
         if (!claimant.canPeng) return offerNextClaim(remainingClaims, tile, from, decisions)
         interruptFollow()
@@ -457,7 +572,7 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
     controllers: options.controllers,
     drawFor: options.drawFor,
     endDraw: options.endDraw,
-    minRemainingTiles: DEAD_WALL_TILES,
+    isWallExhausted: () => isLotusWallExhausted(state.wall.value, state.wallSlots.value),
     buildContext: (player, playerIndex, turnOptions, kongBloom) => ({
       ...llm.meta(playerIndex, 'turn'),
       hand: player.hand,
@@ -466,6 +581,7 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
       kongBloom,
       // 庄家首回合 preDrawn：引擎跳摸，但对远端视作已摸牌（天胡判定）。
       skipDraw: Boolean(turnOptions.skipDraw) && !Boolean(turnOptions.preDrawn),
+      forbidDice: Boolean(turnOptions.forbidDice),
       isDealer: playerIndex === state.dealer.value,
       jokers: state.jokerTiles.value,
       visibleTiles: visibleTilesFor(playerIndex),
@@ -473,6 +589,7 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
       upperLastDiscard: upperLastDiscardFor(playerIndex),
       earlyRound: earlyRoundFor(playerIndex),
       wallCount: state.wall.value.length,
+      remainingStacks: countRemainingPhysicalStacks(state.wall.value, state.wallSlots.value),
       afterKong: Boolean(turnOptions.fromTail),
       turnOrigin: turnOptions.fromTail ? 'kong-draw'
         : turnOptions.afterClaim ?? (turnOptions.preDrawn ? 'opening' : 'draw'),
@@ -505,6 +622,34 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
               ...(caughtPaofengSeat !== undefined ? { caughtPaofengSeat } : {}),
             })
           }
+          case 'green-draw': {
+            if (
+              state.diceLockedSeats.value.includes(playerIndex)
+              || !canUseGreenDraw(player.hand, state.jokerTiles.value)
+              || isLotusWallExhausted(state.wall.value, state.wallSlots.value)
+            ) {
+              return options.discardTile(playerIndex, player.hand.length - 1)
+            }
+            const greenIndex = player.drawnTileIndex >= 0 && player.hand[player.drawnTileIndex] === 'green'
+              ? player.drawnTileIndex
+              : player.hand.lastIndexOf('green')
+            if (greenIndex < 0) {
+              return options.discardTile(playerIndex, player.hand.length - 1)
+            }
+            const [greenTile] = player.hand.splice(greenIndex, 1)
+            player.hand = sortTilesWithJokers(player.hand, state.jokerTiles.value)
+            player.drawnTileIndex = -1
+            player.greenDiscards = [...(player.greenDiscards ?? []), greenTile]
+            options.announce(`${player.name} 发财!`, 'gold')
+            options.tableContext.playSound('dapai.mp3', 0.8)
+            if (options.waitGreenDraw) {
+              await options.waitGreenDraw()
+              if (api.hasSettled()) return
+            }
+            const forbidDice = Boolean(turnOptions.forbidDice)
+              || (Boolean(turnOptions.skipDraw) && !Boolean(turnOptions.preDrawn) && turnOptions.afterClaim !== 'peng')
+            return beginTurn(playerIndex, { fromTail: true, ...(forbidDice ? { forbidDice: true } : {}) })
+          }
           case 'paofeng': {
             const pair = state.paofengSeat.value === null && !turnOptions.skipDraw
               ? findPaofengPair(player.hand, options.structuralMeldCount(playerIndex), state.jokerTiles.value)
@@ -527,23 +672,143 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
             options.later(() => { void beginTurn(nextPlayer) }, PACE_MS.afterDiscardToNextTurn)
             return
           }
-          case 'added-kong':
-            if (!Number.isInteger(action.meldIndex)
-              || !player.melds[action.meldIndex]
-              || player.melds[action.meldIndex].type !== 'peng'
-              || !player.hand.includes(player.melds[action.meldIndex].tile)) {
+          case 'straight-kong': {
+            const effectiveSkipDraw = Boolean(turnOptions.skipDraw) && !Boolean(turnOptions.preDrawn)
+            if (effectiveSkipDraw || turnOptions.forbidDice || state.diceLockedSeats.value.includes(playerIndex)) {
+              return options.discardTile(playerIndex, player.hand.length - 1)
+            }
+            const eligibility = evaluateKongDiceEligibility(
+              player.hand,
+              player.melds,
+              state.jokerTiles.value,
+              state.wildcardTiles.value,
+            )
+            if (!eligibility.canStraightKong) {
               return options.discardTile(playerIndex, player.hand.length - 1)
             }
             interruptFollow()
-          return requestAddedKong(playerIndex, action.meldIndex, player.melds[action.meldIndex].tile)
-          case 'concealed-kong':
+            if (eligibility.autoConcealedKongTile) {
+              await options.performConcealedKong(playerIndex, eligibility.autoConcealedKongTile, { noContinue: true })
+              if (api.hasSettled()) return
+            }
+            options.announce(`${player.name} 直杠!`, 'gold')
+            return options.endGame(playerIndex, {
+              selfDraw: true,
+              straightKongWin: true,
+              winHand: [...player.hand],
+            })
+          }
+          case 'roll-dice': {
+            const effectiveSkipDraw = Boolean(turnOptions.skipDraw) && !Boolean(turnOptions.preDrawn)
+            if (effectiveSkipDraw || turnOptions.forbidDice || state.diceLockedSeats.value.includes(playerIndex)) {
+              return options.discardTile(playerIndex, player.hand.length - 1)
+            }
+            const eligibility = evaluateKongDiceEligibility(
+              player.hand,
+              player.melds,
+              state.jokerTiles.value,
+              state.wildcardTiles.value,
+            )
+            if (!eligibility.canRollDice) {
+              return options.discardTile(playerIndex, player.hand.length - 1)
+            }
+            interruptFollow()
+            if (eligibility.autoConcealedKongTile) {
+              await options.performConcealedKong(playerIndex, eligibility.autoConcealedKongTile, { noContinue: true })
+              if (api.hasSettled()) return
+            }
+            const stacks = buildRemainingPhysicalStacks(
+              state.wall.value,
+              state.wallSlots.value,
+              state.openingStack.value,
+              state.flipStack.value,
+              state.flipBottomTile.value,
+            )
+            const diceCount = diceCountForRemainingStacks(stacks.length)
+            const rollOne = options.rollDie ?? (() => Math.floor(Math.random() * 6) + 1)
+            const dice = diceCount === 2 ? [rollOne(), rollOne()] : [rollOne()]
+            const diceTotal = dice.reduce((sum, value) => sum + value, 0)
+
+            state.diceThrowerIndex.value = playerIndex
+            state.diceValues.value = dice
+            state.openingStage.value = 'dice'
+            options.announce(
+              `${player.name} 掷色子 ${diceCount === 2 ? `${dice[0]}+${dice[1]}=${diceTotal}` : `${diceTotal}`}点`,
+              'gold',
+            )
+            if (options.playDiceAnimation) {
+              await options.playDiceAnimation(playerIndex, dice)
+            }
+            state.openingStage.value = null
+            if (api.hasSettled()) return
+
+            const selection = selectDiceFlipFromTail(stacks, diceTotal)
+            if (!selection.hit) {
+              options.announce(`${player.name} 未投到有牌的墩，继续出牌`)
+              return beginTurn(playerIndex, { skipDraw: true })
+            }
+
+            if (selection.wallSlotIndex >= 0) {
+              state.wall.value.splice(selection.wallSlotIndex, 1)
+              if (state.wallSlots.value.length === state.wall.value.length + 1) {
+                state.wallSlots.value.splice(selection.wallSlotIndex, 1)
+              }
+            }
+            if (selection.isFlipBottom) {
+              state.flipBottomTile.value = null
+            }
+            const flippedTile = selection.tile
+            options.announce(`${player.name} 翻出 ${tileName(flippedTile)}`, 'gold')
+
+            const candidateHand = [...player.hand, flippedTile]
+            const canWin = ruleset.win.isWinningHand(candidateHand, options.structuralMeldCount(playerIndex), {
+              jokers: state.jokerTiles.value,
+              jokerSubstitutes: state.wildcardTiles.value,
+            })
+            if (canWin) {
+              player.hand = candidateHand
+              player.drawnTileIndex = player.hand.length - 1
+              options.onAutoDraw?.(playerIndex, flippedTile, true)
+              const caughtPaofengSeat = state.paofengSeat.value !== null && playerIndex !== state.paofengSeat.value
+                ? state.paofengSeat.value
+                : undefined
+              if (caughtPaofengSeat !== undefined) {
+                state.paofengSeat.value = null
+                options.announce(`${player.name} 捉!`, 'red')
+              }
+              return options.endGame(playerIndex, {
+                selfDraw: true,
+                diceKongWin: true,
+                winTile: flippedTile,
+                winHand: [...player.hand],
+                ...(caughtPaofengSeat !== undefined ? { caughtPaofengSeat } : {}),
+              })
+            }
+
+            // 先入再出同步回放折叠状态，保证每帧手牌/牌河/牌墙总数守恒
+            player.hand = candidateHand
+            player.drawnTileIndex = player.hand.length - 1
+            options.onAutoDraw?.(playerIndex, flippedTile, true)
+            player.hand = player.hand.slice(0, -1)
+            if (!state.diceLockedSeats.value.includes(playerIndex)) {
+              state.diceLockedSeats.value = [...state.diceLockedSeats.value, playerIndex]
+            }
+            emitLockedAutoDiscard(playerIndex, flippedTile)
+            return
+          }
+          case 'added-kong':
+            // 池州/枞阳规则全局禁止加杠：碰过的牌不能再加杠。
+            return options.discardTile(playerIndex, player.hand.length - 1)
+          case 'concealed-kong': {
             if (!ruleset.win.concealedKongs(player.hand, { jokers: state.jokerTiles.value }).includes(action.tile)) {
               return options.discardTile(playerIndex, player.hand.length - 1)
             }
+            const hadKongBefore = countKongMelds(player.melds) > 0
             interruptFollow()
-          await options.performConcealedKong(playerIndex, action.tile, { noContinue: true })
-          if (api.hasSettled()) return
-          return beginTurn(playerIndex, { fromTail: true })
+            await options.performConcealedKong(playerIndex, action.tile, { noContinue: true })
+            if (api.hasSettled()) return
+            return beginTurn(playerIndex, hadKongBefore ? { fromTail: true } : { skipDraw: true })
+          }
           case 'wind-kong':
             if (!windKong(player.hand, state.jokerTiles.value)) {
               return options.discardTile(playerIndex, player.hand.length - 1)
@@ -553,12 +818,6 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
           if (api.hasSettled()) return
           return beginTurn(playerIndex, { fromTail: true })
           case 'discard': {
-            if (!turnOptions.skipDraw) {
-              const greenIdx = player.hand.findIndex(
-                (t) => isSpecialTile(t, state.jokerTiles.value) && !state.jokerTiles.value.includes(t),
-              )
-              if (greenIdx >= 0) return options.discardTile(playerIndex, greenIdx)
-            }
             const reqIdx = Number.isInteger(action.handIndex)
               && action.handIndex >= 0
               && action.handIndex < player.hand.length

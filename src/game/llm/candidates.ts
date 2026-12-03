@@ -42,7 +42,7 @@ export interface DecisionInput {
   peers?: Array<{
     discards: TileType[]
     melds: Array<{ type: string; tile: TileType; tiles: TileType[] }>
-    /** 血流：该家本局已胡次数 / 是否锁手（可选；非血流不填）。 */
+    /** 该家本局已胡次数 / 是否锁手（可选；单胜玩法不填）。 */
     winCount?: number
     locked?: boolean
   }>
@@ -57,7 +57,7 @@ export interface DecisionInput {
   upperLastDiscard?: TileType | null
   earlyRound?: boolean
   wallCount?: number
-  /** 对手牌型风险定价开关（血流由调用方传 BLOOD_FLOW_AI.opponentPatternRisk）；缺省视为 'tier'。 */
+  /** 对手牌型风险定价开关（由调用方按玩法配置传入）；缺省视为 'tier'。 */
   opponentPatternRisk?: 'off' | 'tier'
   jokerTiles?: TileType[]
   wildcardTiles?: TileType[]
@@ -82,7 +82,7 @@ function jokersOf(input: DecisionInput): TileType[] {
 }
 
 function wildcardsOf(input: DecisionInput): TileType[] {
-  return input.wildcardTiles ?? (isLotus(input) ? ['white'] : [])
+  return input.wildcardTiles ?? (isLotus(input) ? ['red'] : [])
 }
 
 /** 广麻保护白板；莲花麻将只硬保护双精牌，受限替代白板参与牌效评估。 */
@@ -234,7 +234,7 @@ export function buildCandidateFeatures(
     const riskFeature = opponentPatternFeature(opponentRiskProfilesOf(input), input.visibleTiles ?? input.hand, input.hand[id])
     if (riskFeature) base.opponentRisk = riskFeature
     if (protectedDiscardTiles(input).has(input.hand[id])) {
-      base.risks.push('癞子/精牌，通常必须保留；当前无普通牌可打')
+      base.risks.push('癞子/钻牌，通常必须保留；当前无普通牌可打')
     }
     return base
   }
@@ -684,6 +684,23 @@ function suggestionForTurn(input: DecisionInput, candidates: Candidate[]): Canon
       ruleset: LOTUS_RULESET,
     }, () => 0)
     if (decision.kind === 'win') return null
+    if (decision.kind === 'green-draw' || decision.kind === 'straight-kong' || decision.kind === 'roll-dice') {
+      const index = lotusChooseDiscardIndex(input.hand, jokersOf(input), () => 0, {
+        exposedMelds: input.exposedMelds,
+        visibleTiles: input.visibleTiles,
+        publicTiles: input.publicTiles,
+        upperLastDiscard: input.upperLastDiscard ?? undefined,
+        earlyRound: input.earlyRound,
+        wallCount: input.wallCount,
+        melds: input.melds,
+      })
+      const tile = input.hand[index]
+      const fallbackDiscard = candidates.find((candidate) => candidate.action.kind === 'discard'
+        && input.hand[candidate.action.handIndex] === tile)?.action
+        ?? candidates.find((candidate) => candidate.action.kind === 'discard')?.action
+        ?? null
+      return fallbackDiscard ? legacyEarlyDiscardSuggestion(input, candidates, fallbackDiscard) : null
+    }
     return legacyEarlyDiscardSuggestion(input, candidates, decision as CanonicalAction)
   }
   const decision = coreDecideTurn({

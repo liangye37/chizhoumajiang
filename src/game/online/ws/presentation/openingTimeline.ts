@@ -143,7 +143,8 @@ export function createOpeningTimeline({
     openingSnapshot = snapshot
     // 立即填充座位骨架（players 非空 → GameTableHud/3D 场景挂载），
     // 让骰子 presenter 在开局动画开始前就绪；手牌留空由发牌动画填充。
-    const wallTotal = snapshot.rulesetId === 'lotus-legacy' ? WALL_TOTAL - 2 : WALL_TOTAL
+    const isFlipWall = snapshot.rulesetId === 'lotus-legacy' || snapshot.rulesetId === 'congyang'
+    const wallTotal = isFlipWall ? WALL_TOTAL - 1 : WALL_TOTAL
     state.wallCount.value = wallTotal
     const snapshotWall = snapshot.wall ?? []
     const placeholders = Math.max(0, wallTotal - snapshotWall.length)

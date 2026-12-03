@@ -20,8 +20,8 @@ afterEach(() => {
 })
 
 /**
- * 牌数守恒（莲花麻将）：翻精墩整体移出牌墙（2 张），其余 134 张在
- * 「牌墙 + 各家手牌 + 各家副露 + 各家弃牌」间流转，总数恒为 134。
+ * 牌数守恒（莲花麻将）：仅翻精指示牌（顶层 1 张）移出牌墙，底张留在牌墙可摸，
+ * 其余 135 张在「牌墙 + 各家手牌 + 各家副露 + 各家弃牌」间流转，总数恒为 135。
  * 该不变量对碰/吃/杠/抢杠都成立，能捕获牌的重复/丢失。
  */
 function checkTileConservation(game: LotusGame) {
@@ -35,7 +35,7 @@ function checkTileConservation(game: LotusGame) {
   const greenDiscards = game.players.reduce((sum, player) => sum + (player.greenDiscards?.length ?? 0), 0)
   const inPlay = wall + hands + melds + discards + greenDiscards
   const winningDisplay = game.winPresentation.value?.discardWin ? 1 : 0
-  expect(inPlay + winningDisplay, `牌数不守恒: wall=${wall} hands=${hands} melds=${melds} discards=${discards} greenDiscards=${greenDiscards} win=${winningDisplay}`).toBe(134)
+  expect(inPlay + winningDisplay, `牌数不守恒: wall=${wall} hands=${hands} melds=${melds} discards=${discards} greenDiscards=${greenDiscards} win=${winningDisplay}`).toBe(135)
   game.players.forEach((player) => {
     expect(player.hand.length).toBeLessThanOrEqual(20)
   })

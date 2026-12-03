@@ -70,14 +70,24 @@ describe('remoteActionController', () => {
     expect(send).toHaveBeenLastCalledWith({ type: 'pass' })
   })
 
-  it('区分暗杠与加杠的协议消息', () => {
+  it('池州/枞阳禁加杠，暗杠正常发送，且支持掷色子与直杠动作', () => {
     const { user, send, controller } = setup()
     controller.userGang('m1')
     expect(send).toHaveBeenLastCalledWith({ type: 'gang', kind: 'concealed', tile: 'm1' })
 
+    send.mockClear()
     user.melds.push({ type: 'peng', tile: 'p1', tiles: ['p1', 'p1', 'p1'] })
     controller.userGang('p1')
-    expect(send).toHaveBeenLastCalledWith({ type: 'gang', kind: 'added', tile: 'p1' })
+    expect(send).not.toHaveBeenCalled()
+
+    controller.userGreenDraw()
+    expect(send).toHaveBeenLastCalledWith({ type: 'green_draw' })
+
+    controller.userRollDice()
+    expect(send).toHaveBeenLastCalledWith({ type: 'roll_dice' })
+
+    controller.userStraightKong()
+    expect(send).toHaveBeenLastCalledWith({ type: 'straight_kong' })
   })
 
   it('抢杠提示可直接胡，普通胡牌必须通过可胡守卫', () => {
@@ -132,5 +142,19 @@ describe('remoteActionController', () => {
     const after = user.hand.filter((_, candidate) => candidate !== index)
     expect(tile).not.toBe('m9')
     expect(lotusWaitingTiles(after, 0, ['m9']).length).toBeGreaterThan(0)
+  })
+
+  it('池州麻将（congyang）托管保护钻牌并按红中替代计算听口', () => {
+    const { state, user, controller } = setup()
+    state.rulesetId.value = 'congyang'
+    state.jokerTiles.value = ['m2']
+    state.wildcardTiles.value = ['red']
+    // 红中替代钻面 m2 与 m1/m3 成顺，出 west 保持听牌（单吊 east 或胡对子），不能错打钻牌 m2。
+    user.hand = ['m1', 'red', 'm3', 'p4', 'p5', 'p6', 's7', 's8', 's9', 'east', 'east', 'east', 'm2', 'west']
+    const index = controller.pickDiscard()
+    const tile = user.hand[index]
+    const after = user.hand.filter((_, candidate) => candidate !== index)
+    expect(tile).not.toBe('m2')
+    expect(lotusWaitingTiles(after, 0, ['m2'], ['red']).length).toBeGreaterThan(0)
   })
 })

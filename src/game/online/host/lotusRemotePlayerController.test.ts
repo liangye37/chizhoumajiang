@@ -30,12 +30,13 @@ function huContext(): LotusHuContext {
 }
 
 describe('LotusRemotePlayerController', () => {
-  it('wind-kong 映射', async () => {
+  it('wind-kong 已废止：客户端发 wind 不会被映射为风杠', async () => {
     const room = createMockVibeRoom()
     const controller = new LotusRemotePlayerController(room, 'peer1')
     const promise = controller.requestTurn(turnContext())
     room.emit('peer1', { type: 'gang', kind: 'wind' })
-    await expect(promise).resolves.toEqual({ kind: 'wind-kong' })
+    // 风杠不可用 → 回落为默认弃牌（末张），不再产出 wind-kong。
+    await expect(promise).resolves.not.toEqual({ kind: 'wind-kong' })
   })
 
   it('requestDiscardHu 发合并 claim_request，hu 映射为 win', async () => {

@@ -30,8 +30,8 @@ export const ANIME_VOICE_KEYS = [
   'hu',
   'zimo',
   'qiangganghu',
-  // 血流高频动作的第二变体（2026-09-19）：一局要胡十几次，单条会让同一句被反复念；
-  // 血流赢家瞬间按座位在两个变体间轮换（`animeWinActionVoiceKey`）。
+  // 高频动作的第二变体（2026-09-19）：一局可能多胡，单条会让同一句被反复念；
+  // 赢家瞬间按座位在两个变体间轮换（`animeWinActionVoiceKey`）。
   'hu-2',
   'zimo-2',
   'qiangganghu-2',
@@ -396,7 +396,7 @@ export function animeVoiceLine(character: unknown, voiceKey: AnimeVoiceKey): str
 
 export type AnimeActionVoiceKey = typeof ANIME_ACTION_VOICE_KEYS[number]
 
-/** 有第二变体的高频动作键（血流一局要胡十几次，单条会让同一句被反复念）。 */
+/** 有第二变体的高频动作键（一局可能多胡，单条会让同一句被反复念）。 */
 const ANIME_WIN_ACTION_VARIANTS: Partial<Record<AnimeActionVoiceKey, readonly AnimeActionVoiceKey[]>> = {
   hu: ['hu', 'hu-2'],
   zimo: ['zimo', 'zimo-2'],
@@ -404,7 +404,7 @@ const ANIME_WIN_ACTION_VARIANTS: Partial<Record<AnimeActionVoiceKey, readonly An
 }
 
 /**
- * 血流赢家瞬间的动作键：`hu` / `zimo` / `qiangganghu` 按 `rotation` 在两个变体间轮换，
+ * 赢家瞬间的动作键：`hu` / `zimo` / `qiangganghu` 按 `rotation` 在两个变体间轮换，
  * 其余键原样返回（吃碰杠与经典玩法一局只出现一次，不需要变体）。
  */
 export function animeWinActionVoiceKey(key: AnimeActionVoiceKey, rotation: number): AnimeActionVoiceKey {

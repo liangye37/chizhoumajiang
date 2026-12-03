@@ -3,7 +3,7 @@
 //
 // 目的：把"点炮给在做大牌的对手"从"与番型无关的常数价格"改成按公共证据分档的价格。
 // 只用公共牌：对手牌河、副露明细、已胡次数 / 锁手、墙余、公开牌池。
-// 严禁读取对手暗手：本模块不接收、不推断任何未公开手牌（bloodFlowSeatView 只向本家暴露 hand）。
+// 严禁读取对手暗手：本模块不接收、不推断任何未公开手牌（座位视图只向本家暴露 hand）。
 // 纯函数、确定性、无 IO；未提供任何信号时结果与旧口径逐位一致（见 opponentPatternExposure）。
 import type { TileType } from '../../core/contracts/types'
 
@@ -31,11 +31,11 @@ export interface OpponentKnownWin {
 export interface OpponentPublicView {
   discards: readonly TileType[]
   melds: readonly OpponentMeldView[]
-  /** 血流：该家本局已胡次数；非血流可省略。 */
+  /** 该家本局已胡次数；单胜玩法可省略。 */
   winCount?: number
-  /** 血流：该家是否已锁手；非血流可省略。 */
+  /** 该家是否已锁手；单胜玩法可省略。 */
   locked?: boolean
-  /** 血流：该家历次胡牌的番型（公开信息，用于比读牌河更确定的防守）。 */
+  /** 该家历次胡牌的番型（公开信息，用于比读牌河更确定的防守）。 */
   knownWins?: readonly OpponentKnownWin[]
 }
 
@@ -54,7 +54,7 @@ export interface OpponentRiskTuning {
   safetyCostSafe: number
   /** 锁手家的倍率档（已胡仍在听，现物不再享受折扣）。 */
   lockedTier: OpponentRiskTier
-  /** 残局墙余阈值（沿用 BLOOD_FLOW_AI.lateGameWallCount）。 */
+  /** 残局墙余阈值。 */
   lateGameWallCount: number
   /** 残局提速墙余阈值（原 estimateOpponentThreat 的 24）。 */
   lateThreatWallCount: number

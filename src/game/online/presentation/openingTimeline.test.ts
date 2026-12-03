@@ -200,7 +200,7 @@ describe('openingTimeline', () => {
     expect(state.openingStage.value).toBe('flip')
     expect(state.flipTile.value).toBe('m1')
     expect(state.flipStack.value).toBe(4)
-    expect(state.announcement.value?.text).toContain('翻精')
+    expect(state.announcement.value?.text).toContain('翻钻')
     await vi.advanceTimersByTimeAsync(1200)
     expect(state.diceThrowerIndex.value).toBe(3)
     expect(state.diceValues.value).toEqual([4, 6])
@@ -219,9 +219,9 @@ describe('openingTimeline', () => {
       openingStack: 18, wallBreakIndex: 36,
     })
 
-    // 翻精前仍显示完整 136 张牌山（3D 用 flipStack 补回占位墩）。
+    // 翻精前仍显示完整 136 张牌山（3D 用 flipStack 补回顶层占位牌）。
     expect(state.wallCount.value).toBe(136)
-    expect(state.wall.value).toHaveLength(134)
+    expect(state.wall.value).toHaveLength(135)
     expect(state.jokerTiles.value).toEqual(['p2', 'p3'])
     expect(state.wildcardTiles.value).toEqual(['white'])
     expect(state.flipStack.value).toBe(7)
@@ -233,7 +233,7 @@ describe('openingTimeline', () => {
 
     await vi.advanceTimersByTimeAsync(1250 + 1900)
     expect(state.openingStage.value).toBe('flip')
-    expect(state.wallCount.value).toBe(134)
+    expect(state.wallCount.value).toBe(135)
     await vi.advanceTimersByTimeAsync(1200 + 1900)
     expect(state.openingStage.value).toBe('deal')
     expect(state.openingStack.value).toBe(18)

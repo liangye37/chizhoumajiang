@@ -58,7 +58,7 @@ describe('useRemoteContinueCountdown', () => {
     expect(harness.continueRound).not.toHaveBeenCalled()
   })
 
-  it('enabled=false（血流自带结算倒计时）时完全不计时、不回执', async () => {
+  it('enabled=false（玩法自带结算倒计时）时完全不计时、不回执', async () => {
     const harness = setup(ref(false))
     await harness.settle()
     await vi.advanceTimersByTimeAsync(30_000)

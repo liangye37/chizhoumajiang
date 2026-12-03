@@ -77,11 +77,13 @@ interface UseLotusGameOptions {
   headless?: boolean
   /** 第一手前等待在线客户端完成开局表现。 */
   waitForOpeningReady?: () => Promise<void>
+  /** 可选：测试注入的单颗骰子随机源（返回 1..6）。 */
+  rollDie?: () => number
   ruleset?: RuleSet
   /** 对局回放录制钩子（可选；不传时零行为变化）。 */
   recorder?: ReplayRecorderHooks
   /**
-   * AI 分析记录（可选；约定见 docs/blood-flow/design/analysis-two-variants-work-agreement.md）。
+   * AI 分析记录（可选；约定见 docs/replay-implementation-plan.md）。
    * 拿到的是一个**稳定代理**：换场只换内部录制器，关闭时所有写入空转（§9.2）。
    * 不传时零成本、零行为变化 —— 记录层只旁路观测，不参与决策（§10.1）。
    */
@@ -108,6 +110,7 @@ export function useLotusGame({
   instantOpening = false,
   headless = false,
   waitForOpeningReady,
+  rollDie,
   ruleset = LOTUS_RULESET,
   recorder,
   analysis,
@@ -272,7 +275,7 @@ export function useLotusGame({
   /**
    * 本局的**重跑起点参数**（环状牌墙 136 + 两颗骰子 + 庄家），由开局时间线的 `onRoundPrepared`
    * 在"骰子与牌墙都定下来"时交出。**必须在那一刻拿**：此后牌墙会被移出翻精墩、按开牌断点重排、
-   * 发出去，局末读 `state.wall` 拿到的是终局牌墙（血流在同一个地方踩过坑）。
+   * 发出去，局末读 `state.wall` 拿到的是终局牌墙（这里踩过坑）。
    */
   let analysisRoundRing: {
     ringWall: TileType[]
@@ -569,7 +572,7 @@ export function useLotusGame({
   function beginTurn(playerIndex: number, options: { skipDraw?: boolean; fromTail?: boolean } = {}) {
     // P1 §6：每局的**第一个回合**（庄家起手）就是"发牌完成、还没进入第一手决策"那一刻 ——
     // 复现快照在这里取（每局只取一次）。局末再读 `state.players` 拿到的是**终局**手牌与分数，
-    // 拿它当"起始状态"就是血流踩过的那个坑。
+    // 拿它当"起始状态"就会把终局牌墙误当成复现起点。
     captureAnalysisOpening()
     return turnOrchestrator.beginTurn(playerIndex, options)
   }
@@ -616,29 +619,6 @@ export function useLotusGame({
     later: timer.later,
     stopCountdown: countdown.stop,
     followDealer,
-    handleSpecialDraw: async (playerIndex, tile) => {
-      if (tile !== 'green' || state.jokerTiles.value.includes('green')) return
-      const player = state.players[playerIndex]
-      player.greenDiscards = [...(player.greenDiscards ?? []), tile]
-      playPresentationSound('dapai.mp3', 0.8)
-      if (!openingInstant) await timer.wait(220)
-      return tileFlowExecutor.reserveHeadAndDrawTail(playerIndex)
-    },
-    useGreenDiscard: async (playerIndex, tile) => {
-      const player = state.players[playerIndex]
-      player.greenDiscards = [...(player.greenDiscards ?? []), tile]
-      playPresentationSound('dapai.mp3', 0.8)
-      if (!openingInstant) await timer.wait(220)
-      if (state.wall.value.length > 14) {
-        if (await tileFlowExecutor.reserveHeadAndDrawTail(playerIndex)) {
-          turnOrchestrator.markDrawSource(playerIndex, true)
-        }
-        await turnOrchestrator.beginTurn(playerIndex, { skipDraw: true })
-        return true
-      }
-      endDraw()
-      return true
-    },
   })
   if (recorder) {
     // 必须在创建编排器/动作控制器之前包装：它们按引用捕获这两个函数。
@@ -723,6 +703,7 @@ export function useLotusGame({
     players: state.players,
     currentPlayer: state.currentPlayer,
     sortHand: (hand) => sortTilesWithJokers(hand, state.jokerTiles.value),
+    scoreKong: ruleset.score.applyKongScore,
     showTableAction: transient.showTableAction,
     showScoreFlow: transient.showScoreFlow,
     playSound: playPresentationSound,
@@ -743,6 +724,26 @@ export function useLotusGame({
     tableContext,
     structuralMeldCount: (playerIndex) => structuralMeldCount(state.players[playerIndex]),
     drawFor: tileFlowExecutor.drawFor,
+    takeHeadTileDirect: () => tileFlowExecutor.takeTile(false),
+    playDiceAnimation: async () => {
+      if (openingInstant) return
+      await Promise.all([playPresentationSoundAndWait('dice.mp3'), timer.wait(1350)])
+    },
+    waitAutoStep: async () => {
+      if (openingInstant) return
+      await timer.wait(360)
+    },
+    waitGreenDraw: async () => {
+      if (openingInstant) return
+      await timer.wait(220)
+    },
+    rollDie,
+    onAutoDraw: recorder
+      ? (seat, tile, fromTail) => recorder.draw({ seat, tile, fromTail }, replayFrame())
+      : undefined,
+    onAutoDiscard: recorder
+      ? (seat, tile, id) => recorder.discard({ seat, tile, id }, replayFrame())
+      : undefined,
     performConcealedKong: kong.performConcealedKong,
     performWindKong: kong.performWindKong,
     declareAddedKong: kong.declareAddedKong,
@@ -799,16 +800,27 @@ export function useLotusGame({
     if (!user) return false
     return findPaofengPair(user.hand, structuralMeldCount(user), state.jokerTiles.value) !== null
   })
+  const flipBottomTaken = computed(() => state.flipStack.value != null && state.flipBottomTile.value == null)
+  const wallSlotIds = computed(() => (
+    state.wallSlots.value.length === state.wall.value.length && state.wallSlots.value.length > 0
+      ? state.wallSlots.value.map((slot) => slot.stackIndex * 2 + (1 - slot.layer))
+      : []
+  ))
   const capabilities = computed(() => ({
     chi: { choose: playerActions.userChi },
     windKong: { available: selectors.userHasWindKong.value, execute: playerActions.userWindKong },
+    greenDraw: { available: selectors.userCanGreenDraw.value, execute: playerActions.userGreenDraw },
     paofeng: { available: userCanPaofeng.value, execute: playerActions.userPaofeng },
+    rollDice: { available: selectors.userCanRollDice.value, execute: playerActions.userRollDice },
+    straightKong: { available: selectors.userCanStraightKong.value, execute: playerActions.userStraightKong },
     lotusTable: {
       flipTile: state.flipTile.value,
       jokerTiles: state.jokerTiles.value,
       wildcardTiles: state.wildcardTiles.value,
       wallBreakIndex: state.wallBreakIndex.value,
       flipStack: state.flipStack.value,
+      flipBottomTaken: flipBottomTaken.value,
+      wallSlots: wallSlotIds.value,
     },
   }))
 
@@ -975,6 +987,8 @@ export function useLotusGame({
     capabilities,
     // 莲花麻将专属
     flipTile: state.flipTile,
+    flipBottomTaken,
+    wallSlots: state.wallSlots,
     jokerTiles: state.jokerTiles,
     wildcardTiles: state.wildcardTiles,
     wallBreakIndex: state.wallBreakIndex,

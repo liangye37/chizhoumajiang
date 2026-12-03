@@ -40,18 +40,23 @@ interface RuleSelectorOptions {
   concealedKongs: (hand: TileType[]) => TileType[]
   waitingTiles: (hand: TileType[], meldCount: number) => TileType[]
   matchingCount: (tiles: TileType[], tile: TileType) => number
+  /** 是否允许碰后加杠（默认 true；池州/枞阳规则禁加杠传 false）。 */
+  allowAddedKong?: boolean
 }
 
 export function createRulePlayerSelectors(options: RuleSelectorOptions) {
   const { players, user, phase, isUserTurn, userDrewThisTurn, selectedIndex } = options
+  const allowAddedKong = options.allowAddedKong ?? true
   const userCanHu = computed(() => Boolean(user.value) && isUserTurn.value && userDrewThisTurn.value
     && options.isWinningHand(user.value!.hand, structuralMeldCount(user.value!)))
   const userKongs = computed(() => {
     if (!user.value || !isUserTurn.value || !userDrewThisTurn.value) return []
     const concealed = options.concealedKongs(user.value.hand)
-    const added = user.value.melds
-      .filter((meld) => meld.type === 'peng' && user.value!.hand.includes(meld.tile))
-      .map((meld) => meld.tile)
+    const added = allowAddedKong
+      ? user.value.melds
+        .filter((meld) => meld.type === 'peng' && user.value!.hand.includes(meld.tile))
+        .map((meld) => meld.tile)
+      : []
     return [...new Set([...concealed, ...added])]
   })
   function visibleRemainingCount(tile: TileType) {

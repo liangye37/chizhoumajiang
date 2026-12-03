@@ -56,11 +56,12 @@ describe('癞子计算', () => {
 })
 
 describe('平胡面子分解', () => {
-  it('红中可当三万或红中本身使用，白板不再作为万能替身', () => {
+  it('红中可当本局钻牌面（三万）或红中本身使用，不能当任意万能牌，白板不再作为替身', () => {
     const ordinaryGap: TileType[] = ['m1', 'm2', 'white', 'm4', 'm5', 'm6', 'p3', 'p4', 'p5', 's7', 's7', 's7', 'east', 'east']
     const redAsM3: TileType[] = ['m1', 'm2', 'red', 'm4', 'm5', 'm6', 'p3', 'p4', 'p5', 's7', 's7', 's7', 'east', 'east']
-    expect(isWinningHand(ordinaryGap, 0, ['p2'])).toBe(false)
-    expect(isWinningHand(redAsM3, 0, ['p2'])).toBe(true)
+    expect(isWinningHand(ordinaryGap, 0, ['m3'])).toBe(false)
+    expect(isWinningHand(redAsM3, 0, ['m3'])).toBe(true)
+    expect(isWinningHand(redAsM3, 0, ['p2'])).toBe(false)
   })
   it('标准 4 面子 + 对子（无癞子）', () => {
     const hand: TileType[] = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'p2', 'p3', 'p4', 's7', 's7', 's7', 'east', 'east']
@@ -82,30 +83,34 @@ describe('平胡面子分解', () => {
     const hand: TileType[] = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'p2', 'p3', 'p4', 's7', 's7', 's7', 'east', 'north']
     expect(isWinningHand(hand, 0, ['north', 'white'])).toBe(true)
   })
-  it('乱风顺：东南西任意三种不同风', () => {
+  it('乱风顺不成立：东南西三风不明顺（风牌只能成刻子或将）', () => {
     const hand: TileType[] = ['east', 'south', 'west', 'm4', 'm5', 'm6', 'p2', 'p3', 'p4', 's7', 's7', 's7', 'north', 'north']
-    expect(isWinningHand(hand, 0, JOKERS)).toBe(true)
+    expect(isWinningHand(hand, 0, JOKERS)).toBe(false)
   })
-  it('乱风顺：东 + 2 癞子补另两风', () => {
+  it('东 + 2 癞子成刻子（不依赖乱风顺也成立）', () => {
     const hand: TileType[] = ['east', 'north', 'white', 'm4', 'm5', 'm6', 'p2', 'p3', 'p4', 's7', 's7', 's7', 's9', 's9']
     expect(isWinningHand(hand, 0, ['north', 'white'])).toBe(true)
   })
-  it('东刻子与乱风顺共存（同一张不被重复计入）', () => {
+  it('东刻子与单风共存：风牌不被凑成乱风顺', () => {
     const hand: TileType[] = ['east', 'east', 'east', 'south', 'west', 'north', 'm1', 'm2', 'm3', 'p1', 'p2', 'p3', 's9', 's9']
-    expect(isWinningHand(hand, 0, JOKERS)).toBe(true)
+    expect(isWinningHand(hand, 0, JOKERS)).toBe(false)
   })
-  it('风牌不足以成刻子或乱风顺时不误判为胡', () => {
-    // 东南西北各 1：最多组一组乱风顺，剩余单风与 s1,s5 无法再成面子/对子
+  it('风牌不足以成刻子时不误判为胡', () => {
+    // 东南西北各 1：无乱风顺可用，单风与 s1,s5 无法再成面子/对子
     const hand: TileType[] = ['east', 'south', 'west', 'north', 'm1', 'm2', 'm3', 'p1', 'p2', 'p3', 's1', 's5', 's9', 's9']
     expect(isWinningHand(hand, 0, JOKERS)).toBe(false)
   })
-  it('三元顺：中发白一组面子', () => {
+  it('三元顺不成立：中发白不能组成一组面子（箭牌只能成刻子或将）', () => {
     const hand: TileType[] = ['red', 'green', 'white', 'm1', 'm2', 'm3', 'p1', 'p2', 'p3', 's7', 's7', 's7', 's9', 's9']
-    expect(isWinningHand(hand, 0, OTHER)).toBe(true)
+    expect(isWinningHand(hand, 0, OTHER)).toBe(false)
   })
-  it('三元顺：发白 + 1 癞子补中（锚定非红字牌）', () => {
+  it('三元顺不成立：发白 + 1 癞子不能拼成中发白顺子', () => {
     const hand: TileType[] = ['green', 'white', 'north', 'm1', 'm2', 'm3', 'p1', 'p2', 'p3', 's7', 's7', 's7', 's9', 's9']
-    expect(isWinningHand(hand, 0, ['north', 'red'])).toBe(true)
+    expect(isWinningHand(hand, 0, ['north'])).toBe(false)
+  })
+  it('回归：钻牌四筒时，双红中 + 发财既不当万能牌也不成三元顺，不误判为胡', () => {
+    const hand: TileType[] = ['p5', 'p6', 'p7', 's2', 's2', 's3', 's4', 's5', 'east', 'east', 'east', 'red', 'red', 'green']
+    expect(isWinningHand(hand, 0, ['p4'])).toBe(false)
   })
   it('有副露时按 11 张判定', () => {
     const hand: TileType[] = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 's7', 's7', 's7', 'east', 'east']
@@ -288,19 +293,20 @@ describe('吃 / 碰 / 杠合法性', () => {
     expect(concealedKongs(['white', 'white', 'white', 'white', 'm1'], ['north', 'white'])).toEqual(['white'])
     expect(concealedKongs(['m1', 'm1', 'm1', 'm1'], ['north', 'white'])).toEqual(['m1'])
   })
-  it('风杠：精牌作为对应风牌使用', () => {
-    expect(windKong(['east', 'south', 'west', 'north'], JOKERS)).toBe(true)
+  it('风杠不成立：东南西北各一张也不可风杠放倒', () => {
+    expect(windKong(['east', 'south', 'west', 'north'], JOKERS)).toBe(false)
     expect(windKong(['east', 'south', 'west'], JOKERS)).toBe(false)
-    expect(windKong(['east', 'south', 'west', 'north'], ['north', 'white'])).toBe(true)
+    expect(windKong(['east', 'south', 'west', 'north'], ['north', 'white'])).toBe(false)
   })
   it('抢杠判定复用胡牌逻辑', () => {
     const hand: TileType[] = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'p2', 'p3', 'p4', 's7', 's7', 's7', 'east']
     expect(canRobKong(hand, 'east', 0, JOKERS)).toBe(true)
   })
 
-  it('红中作为普通牌时可当三万参与顺子', () => {
+  it('红中作为替代牌时可当本局钻牌面（三万）参与顺子，不可替代其他牌面', () => {
     const hand: TileType[] = ['m1', 'm2', 'red', 'm5', 'm6', 'm7', 'p2', 'p3', 'p4', 's7', 's7', 's7', 'east', 'east']
-    expect(isWinningHand(hand, 0, ['m4'])).toBe(true)
+    expect(isWinningHand(hand, 0, ['m3'])).toBe(true)
+    expect(isWinningHand(hand, 0, ['m4'])).toBe(false)
   })
 })
 
@@ -394,5 +400,33 @@ describe('跑风规则', () => {
     expect(players[2].score).toBe(2000 - normal.settlement.total)
     expect(players[0].score).toBe(2000)
     expect(players[3].score).toBe(2000)
+  })
+})
+
+describe('杠牌最终得分加倍', () => {
+  it('胡牌者明/补杠每次 +1 倍、暗杠每次 +2 倍，叠加到最终得分与总倍数', () => {
+    const hand: TileType[] = ['m1', 'm2', 'm3', 's1', 's2', 's3', 'p1', 'p2', 'p3', 'east', 'east']
+    const baseFlags = {
+      dealer: false, selfDraw: true, robbedKong: false, kongBloom: false, tianhu: false, dihu: false,
+    }
+    const base = scoreFan(hand, 1, ['white'], baseFlags)!
+    const oneExposed = scoreFan(hand, 1, ['white'], { ...baseFlags, exposedKongCount: 1 })!
+    const oneConcealed = scoreFan(hand, 1, ['white'], { ...baseFlags, concealedKongCount: 1 })!
+    const mixed = scoreFan(hand, 2, ['white'], { ...baseFlags, exposedKongCount: 1, concealedKongCount: 1 })
+    const mixedHand: TileType[] = ['m1', 'm2', 'm3', 's1', 's2', 's3', 'east', 'east']
+    const mixedScore = scoreFan(mixedHand, 2, ['white'], { ...baseFlags, exposedKongCount: 1, concealedKongCount: 1 })!
+
+    expect(oneExposed.fan).toBe(base.fan * 2)
+    expect(oneExposed.settlement.total).toBe(base.settlement.total * 2)
+    expect(oneExposed.patterns.at(-1)).toEqual({ label: '明杠', multiplier: 2 })
+
+    expect(oneConcealed.fan).toBe(base.fan * 3)
+    expect(oneConcealed.settlement.total).toBe(base.settlement.total * 3)
+    expect(oneConcealed.patterns.at(-1)).toEqual({ label: '暗杠', multiplier: 3 })
+
+    expect(mixed).toBeNull()
+    expect(mixedScore.fan).toBe(base.fan * 4)
+    expect(mixedScore.settlement.total).toBe(base.settlement.total * 4)
+    expect(mixedScore.patterns.at(-1)).toEqual({ label: '杠牌(明1暗1)', multiplier: 4 })
   })
 })

@@ -22,7 +22,7 @@ function createHarness(savedSession: StoredSession | null = null) {
     llmEnabled: ref(false),
     effectiveLlmEnabled: ref(false),
     llmAvailable: ref(false),
-    rulesetId: ref('lotus-classic'),
+    rulesetId: ref('congyang'),
     storedSession: ref(savedSession),
     phase: ref('lobby'),
     matchType: ref('east'),
@@ -40,7 +40,7 @@ function createHarness(savedSession: StoredSession | null = null) {
   const api: RemoteRoomApi = {
     createRoom: vi.fn(async () => ({
       roomId: 'ABC123', mode: 'east' as const, capacity: 4, status: 'lobby' as const, creatorSeat: 0,
-      timeLimitSeconds: 3600, rulesetId: 'lotus-classic' as const, seats: [null, null, null, null],
+      timeLimitSeconds: 3600, rulesetId: 'congyang' as const, seats: [null, null, null, null],
       llmEnabled: true, effectiveLlmEnabled: true, llmAvailable: true,
     })),
     getRoom: vi.fn(async () => ({
@@ -86,7 +86,7 @@ describe('remoteRoomLifecycle', () => {
     await harness.lifecycle.createRoom('east', 4)
 
     expect(harness.state.playerId.value).not.toBe('')
-    expect(harness.api.createRoom).toHaveBeenCalledWith('east', 4, harness.state.playerId.value, 'lotus-classic', undefined)
+    expect(harness.api.createRoom).toHaveBeenCalledWith('east', 4, harness.state.playerId.value, 'congyang', undefined)
     expect(harness.api.joinRoom).toHaveBeenCalledWith('ABC123', '莲花', harness.state.playerId.value, 'deepseek')
     expect(harness.state.roomId.value).toBe('ABC123')
     expect(harness.state.effectiveLlmEnabled.value).toBe(true)
@@ -102,9 +102,9 @@ describe('remoteRoomLifecycle', () => {
   it('forwards the request to use LLM filler seats when creating a room', async () => {
     const harness = createHarness()
 
-    await harness.lifecycle.createRoom('east', 4, 'lotus-classic', true)
+    await harness.lifecycle.createRoom('east', 4, 'congyang', true)
 
-    expect(harness.api.createRoom).toHaveBeenCalledWith('east', 4, harness.state.playerId.value, 'lotus-classic', true)
+    expect(harness.api.createRoom).toHaveBeenCalledWith('east', 4, harness.state.playerId.value, 'congyang', true)
     expect(harness.state.llmEnabled.value).toBe(true)
     expect(harness.state.effectiveLlmEnabled.value).toBe(true)
     harness.lifecycle.stopPolling()

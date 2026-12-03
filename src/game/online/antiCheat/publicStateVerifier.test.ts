@@ -62,9 +62,32 @@ describe('verifySnapshot', () => {
     }))).toEqual([])
   })
 
-  it('莲花麻将翻精后仍限制为 134 张可摸牌墙', () => {
+  it('莲花麻将翻精后限制为 135 张可摸牌墙（底张保留）', () => {
     const violations = verifySnapshot(snapshot({
       rulesetId: 'lotus-legacy',
+      phase: 'dealing',
+      wall: undefined,
+      wallCount: 136,
+      headDrawn: 0,
+      flipTile: 'm1',
+    }))
+    expect(violations.map((violation) => violation.code)).toEqual([
+      'WALL_COUNT_RANGE',
+      'WALL_PROGRESS',
+    ])
+  })
+
+  it('池州麻将（congyang）翻钻前允许 136 张环墙、翻钻后限制为 135 张', () => {
+    expect(verifySnapshot(snapshot({
+      rulesetId: 'congyang',
+      phase: 'dealing',
+      wall: undefined,
+      wallCount: 136,
+      headDrawn: 0,
+      flipTile: null,
+    }))).toEqual([])
+    const violations = verifySnapshot(snapshot({
+      rulesetId: 'congyang',
       phase: 'dealing',
       wall: undefined,
       wallCount: 136,
@@ -143,5 +166,15 @@ describe('verifySnapshot', () => {
       phase: 'settled',
       result: { winnerIndex: 0 },
     })).map((item) => item.code)).not.toContain('SETTLEMENT_RESULT_MISSING')
+  })
+
+  it('校验 wallSlots 长度与物理槽位唯一性', () => {
+    expect(verifySnapshot(snapshot({ wallCount: 3, wall: undefined, wallSlots: [10, 11, 25] }))).toEqual([])
+    expect(verifySnapshot(snapshot({ wallCount: 3, wall: undefined, wallSlots: [10, 11] })).map((i) => i.code))
+      .toContain('WALL_SLOTS_COUNT')
+    expect(verifySnapshot(snapshot({ wallCount: 3, wall: undefined, wallSlots: [10, 10, 25] })).map((i) => i.code))
+      .toContain('WALL_SLOTS_INVALID')
+    expect(verifySnapshot(snapshot({ wallCount: 1, wall: undefined, wallSlots: [136] })).map((i) => i.code))
+      .toContain('WALL_SLOTS_INVALID')
   })
 })

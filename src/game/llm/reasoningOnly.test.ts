@@ -115,28 +115,6 @@ it('a pure-thinking probe rejects non-whitelisted final answers and missing fina
   await expect(testLlmConnection(config)).resolves.toMatchObject({ok:false})
 })
 
-import {createBloodFlowDecisions} from './bloodFlowRuntime'
-import {BloodFlowEngine} from '../variants/lotus/bloodFlow/engine'
-import {bloodFlowSeatView} from '../variants/lotus/bloodFlow/seatView'
-import {seededRandom} from '../variants/lotus/bloodFlow/simulation'
-import {BLOOD_FLOW_LLM_AI} from '../variants/lotus/bloodFlow/config'
-it('records an actual blood-flow action as model success and submits it to the authority',async()=>{
-  const engine=new BloodFlowEngine({authorityEpoch:'pure-test',roundId:'test',dealer:2,random:seededRandom(23),now:()=>0})
-  const view=bloodFlowSeatView(engine,2)
-  const source=vi.fn(),finished=vi.fn()
-  vi.stubGlobal('fetch',vi.fn(async()=>response('A0')))
-  const service=createBloodFlowDecisions({provider:()=>({...config,id:'pure',name:'pure'}),waits:async()=>[],now:()=>0,aiConfig:BLOOD_FLOW_LLM_AI,
-    analysis:{source,candidates:vi.fn(),promptTemplate:vi.fn(),attemptStarted:vi.fn(()=>'attempt'),attemptFinished:finished} as any})
-  const action=await service.decide(view,()=>true)
-  expect(action).not.toBeNull()
-  expect(source).toHaveBeenCalledWith(expect.objectContaining({source:'model'}))
-  expect(finished).toHaveBeenCalledWith('attempt',expect.objectContaining({outcome:'success'}))
-  expect(service.stats.successes).toBe(1)
-  expect(service.stats.fallbacks).toBe(0)
-  expect(engine.submit(engine.command(2,action!))).toBe(true)
-  service.cancel()
-})
-
 
 it('does not invent an enhanced tier for DashScope Kimi K3 but boosts GLM when needed', async () => {
   const dash = 'https://dashscope.aliyuncs.com/compatible-mode/v1'

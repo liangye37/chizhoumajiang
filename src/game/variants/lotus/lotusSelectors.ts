@@ -2,7 +2,8 @@ import { computed } from 'vue'
 import { TILE_TYPES } from '../../core/rules/tiles'
 import { MATCH_NAMES } from '../../core/local/localGameConfig'
 import { createCommonGameSelectors, createRulePlayerSelectors, structuralMeldCount } from '../../shared/selectors/gameSelectors'
-import { matchingCount, windKong, LOTUS_RULESET } from './lotusRules'
+import { canUseGreenDraw, evaluateKongDiceEligibility, matchingCount, windKong, LOTUS_RULESET } from './lotusRules'
+import { isLotusWallExhausted } from './lotusWall'
 import type { RuleSet } from '../../core/rules/ruleset'
 import type { LotusGameState } from './lotusState'
 
@@ -24,16 +25,39 @@ export function createLotusSelectors(state: LotusGameState, ruleset: RuleSet = L
     concealedKongs: (hand) => ruleset.win.concealedKongs(hand, { jokers: state.jokerTiles.value }),
     waitingTiles: (hand, meldCount) => ruleset.win.waitingTiles(hand, meldCount, { jokers: state.jokerTiles.value, jokerSubstitutes: state.wildcardTiles.value }),
     matchingCount,
+    allowAddedKong: false,
   })
   const userHasWindKong = computed(() => Boolean(common.user.value)
     && common.isUserTurn.value
     && state.userDrewThisTurn.value
     && windKong(common.user.value!.hand, state.jokerTiles.value))
+  const userCanGreenDraw = computed(() => {
+    const user = common.user.value
+    if (!user || !common.isUserTurn.value || state.diceLockedSeats.value.includes(0)) return false
+    if (isLotusWallExhausted(state.wall.value, state.wallSlots.value)) return false
+    return canUseGreenDraw(user.hand, state.jokerTiles.value)
+  })
+  const userKongDice = computed(() => {
+    const user = common.user.value
+    if (
+      !user
+      || !common.isUserTurn.value
+      || !state.userDrewThisTurn.value
+      || state.turnForbidDice.value
+      || state.diceLockedSeats.value.includes(0)
+    ) {
+      return { canRollDice: false, canStraightKong: false, autoConcealedKongTile: null, waits: [] }
+    }
+    return evaluateKongDiceEligibility(user.hand, user.melds, state.jokerTiles.value, state.wildcardTiles.value)
+  })
   return {
     ...common,
     ...playerSelectors,
     roundLabel: computed(() => `第 ${state.round.value} 局`),
     matchName: computed(() => '四人麻将'),
     userHasWindKong,
+    userCanGreenDraw,
+    userCanRollDice: computed(() => userKongDice.value.canRollDice),
+    userCanStraightKong: computed(() => userKongDice.value.canStraightKong),
   }
 }

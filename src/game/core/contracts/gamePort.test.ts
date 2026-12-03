@@ -1,7 +1,7 @@
 import { isRef } from 'vue'
 import { describe, expect, it } from 'vitest'
 import { GAME_PORT_ACTION_KEYS, GAME_PORT_STATE_KEYS, type GamePort } from './gamePort'
-import { useGame } from '../local/useGame'
+import { useLotusGame } from '../../variants/lotus/lotusGame'
 import { useVibeRemoteGame } from '../../online/useVibeRemoteGame'
 
 function assertCompileTimeContract<T extends GamePort>(port: T): T {
@@ -9,7 +9,7 @@ function assertCompileTimeContract<T extends GamePort>(port: T): T {
 }
 
 describe.each([
-  ['local', () => useGame()],
+  ['local', () => useLotusGame()],
   ['remote', () => useVibeRemoteGame()],
 ] as const)('GamePort contract: %s adapter', (_name, createGame) => {
   it('exposes every shared state container', () => {

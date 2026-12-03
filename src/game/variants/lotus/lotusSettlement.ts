@@ -1,6 +1,6 @@
 import type { RoundResult } from '../../core/contracts/gamePort'
 import type { TableActionType, TileType } from '../../core/contracts/types'
-import { LOTUS_RULESET } from './lotusRules'
+import { evaluateKongDiceEligibility, LOTUS_RULESET } from './lotusRules'
 import type { RuleSet } from '../../core/rules/ruleset'
 import { applyWinScore } from './lotusScoring'
 import { removeLastDiscard } from '../../core/rules/actions'
@@ -132,6 +132,8 @@ export function createLotusSettlement(options: LotusSettlementOptions) {
     },
     finalizeWin: ({ winnerIndex, winner, endOptions }: SettlementWinContext<LotusEndGameOptions>): RoundResult => {
       const winHand = endOptions.winHand ?? winner.hand
+      const exposedKongCount = winner.melds.filter((meld) => meld.type === 'gang' && !meld.pending).length
+      const concealedKongCount = winner.melds.filter((meld) => meld.type === 'angang').length
       const flags = {
         dealer: winnerIndex === state.dealer.value,
         discarderIsDealer: !endOptions.selfDraw
@@ -143,6 +145,10 @@ export function createLotusSettlement(options: LotusSettlementOptions) {
         tianhu: Boolean(endOptions.tianhu),
         dihu: Boolean(endOptions.dihu),
         paofengSuccess: Boolean(endOptions.paofengSuccess),
+        diceKongWin: Boolean(endOptions.diceKongWin),
+        straightKongWin: Boolean(endOptions.straightKongWin),
+        exposedKongCount,
+        concealedKongCount,
       }
       const ordinaryJokers = !endOptions.selfDraw && endOptions.winTile
         && (state.jokerTiles.value.includes(endOptions.winTile) || state.wildcardTiles.value.includes(endOptions.winTile))
@@ -170,6 +176,8 @@ export function createLotusSettlement(options: LotusSettlementOptions) {
             ? ruleset.score.applyWinSettlement(state.players, winnerIndex, score.settlement, state.dealer.value, sourceIndex)
             : applyWinScore(state.players, winnerIndex, score.settlement, state.dealer.value, sourceIndex))
       const winType = endOptions.caughtPaofengSeat != null ? 'caught-paofeng'
+        : endOptions.straightKongWin ? 'straight-kong'
+        : endOptions.diceKongWin ? 'dice-kong'
         : endOptions.paofengSuccess ? 'paofeng'
         : endOptions.tianhu ? 'tianhu'
         : endOptions.dihu ? 'dihu'
@@ -211,6 +219,15 @@ export function createLotusSettlement(options: LotusSettlementOptions) {
   function isLegalWin(winnerIndex: number, endOptions: LotusEndGameOptions) {
     const winner = state.players[winnerIndex]
     if (!winner) return false
+    if (endOptions.straightKongWin) {
+      const hand = endOptions.winHand ?? winner.hand
+      return evaluateKongDiceEligibility(
+        hand,
+        winner.melds,
+        state.jokerTiles.value,
+        state.wildcardTiles.value,
+      ).canStraightKong
+    }
     const winningHand = endOptions.robbedKong || !endOptions.selfDraw
       ? (endOptions.winTile ? [...winner.hand, endOptions.winTile] : null)
       : (endOptions.winHand ?? winner.hand)
@@ -220,7 +237,7 @@ export function createLotusSettlement(options: LotusSettlementOptions) {
         options.structuralMeldCount(winnerIndex),
         {
           jokers: state.jokerTiles.value,
-          ordinaryJokers: endOptions.winTile
+          ordinaryJokers: !endOptions.selfDraw && endOptions.winTile
             && (state.jokerTiles.value.includes(endOptions.winTile) || state.wildcardTiles.value.includes(endOptions.winTile))
             ? [endOptions.winTile]
             : [],

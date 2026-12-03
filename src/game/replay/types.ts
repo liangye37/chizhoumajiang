@@ -162,7 +162,7 @@ export interface ReplayMatch {
 
 /**
  * 引擎在录制点交给录制器的只读局面快照。
- * 各引擎按自身能力填字段（莲花麻将多翻精/精牌，血流留待后续接入）。
+ * 各引擎按自身能力填字段（本地引擎多翻钻/钻牌）。
  */
 export interface ReplayFrameSource {
   players: GamePlayer[]
@@ -184,7 +184,7 @@ export interface ReplayFrameSource {
   flipStack?: number | null
 }
 
-/** 引擎侧需要回调的录制接口；useGame / lotusGame / 血流按需调用。 */
+/** 引擎侧需要回调的录制接口；lotusGame 按需调用。 */
 export interface ReplayRecorderHooks {
   roundStart(frame: ReplayFrameSource): void
   draw(event: { seat: number; tile: TileType; fromTail: boolean }, frame: ReplayFrameSource): void

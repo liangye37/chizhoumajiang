@@ -70,14 +70,24 @@ describe('remoteActionController', () => {
     expect(send).toHaveBeenLastCalledWith({ type: 'pass' })
   })
 
-  it('区分暗杠与加杠的协议消息', () => {
+  it('池州/枞阳禁加杠，暗杠正常发送，且支持掷色子与直杠动作', () => {
     const { user, send, controller } = setup()
     controller.userGang('m1')
     expect(send).toHaveBeenLastCalledWith({ type: 'gang', kind: 'concealed', tile: 'm1' })
 
+    send.mockClear()
     user.melds.push({ type: 'peng', tile: 'p1', tiles: ['p1', 'p1', 'p1'] })
     controller.userGang('p1')
-    expect(send).toHaveBeenLastCalledWith({ type: 'gang', kind: 'added', tile: 'p1' })
+    expect(send).not.toHaveBeenCalled()
+
+    controller.userGreenDraw()
+    expect(send).toHaveBeenLastCalledWith({ type: 'green_draw' })
+
+    controller.userRollDice()
+    expect(send).toHaveBeenLastCalledWith({ type: 'roll_dice' })
+
+    controller.userStraightKong()
+    expect(send).toHaveBeenLastCalledWith({ type: 'straight_kong' })
   })
 
   it('抢杠提示可直接胡，普通胡牌必须通过可胡守卫', () => {

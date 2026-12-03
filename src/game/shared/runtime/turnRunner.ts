@@ -17,6 +17,8 @@ export interface TurnOptions {
   afterClaim?: 'peng' | 'chi'
   /** 庄家开局首回合：已持 14 张（引擎跳摸，但对远端视作已摸牌，用于天胡判定）。 */
   preDrawn?: boolean
+  /** 本回合禁止发动掷色子/直杠（如第 1 杠后或掷色子未中后用发财补牌，仍须正常出牌）。 */
+  forbidDice?: boolean
 }
 
 export interface TurnRunnerApi {
@@ -37,6 +39,8 @@ export interface TurnRunnerOptions<
   drawFor(playerIndex: number, fromTail?: boolean): Promise<boolean>
   endDraw(): unknown
   minRemainingTiles?: number
+  /** 自定义流局/停摸判定（如按物理墩数 ≤ 4 墩流局）；传入时优先于 minRemainingTiles。 */
+  isWallExhausted?: () => boolean
   buildContext(player: GamePlayer, playerIndex: number, options: TurnOptions, kongBloom: boolean): unknown
   requestTurn(controller: C, context: unknown): Promise<A>
   handleAction(
@@ -64,7 +68,8 @@ export function createTurnRunner<S extends TurnRunnerState, C, A>(
 
   async function beginTurn(playerIndex: number, turnOptions: TurnOptions = {}) {
     if (hasSettled()) return
-    if (state.wall.value.length <= (options.minRemainingTiles ?? 0)) return options.endDraw()
+    const wallExhausted = options.isWallExhausted?.() ?? (state.wall.value.length <= (options.minRemainingTiles ?? 0))
+    if (!turnOptions.skipDraw && wallExhausted) return options.endDraw()
     state.currentPlayer.value = playerIndex
     state.userDrewThisTurn.value = false
     state.phase.value = 'drawing'

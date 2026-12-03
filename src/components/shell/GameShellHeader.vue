@@ -33,7 +33,7 @@ const props = withDefaults(defineProps<Props>(), {
   baseScore: BASE_SCORE,
   themeLocked: false,
   themeLockReason: '主题由房主控制',
-  tingHintEnabled: true,
+  tingHintEnabled: false,
 })
 const emit = defineEmits<{
   quit: []

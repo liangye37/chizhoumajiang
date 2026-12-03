@@ -3,13 +3,17 @@ import { waitingTiles as lotusWaitingTiles } from '../../variants/lotus/lotusRul
 import type { GamePlayer, TileType } from '../../core/contracts/types'
 import type { RemoteGameState } from '../state/remoteGameState'
 
-type ActionState = Pick<RemoteGameState, 'selectedIndex' | 'actionPrompt' | 'autoPlay' | 'rulesetId' | 'jokerTiles'>
+type ActionState = Pick<RemoteGameState, 'selectedIndex' | 'actionPrompt' | 'autoPlay' | 'rulesetId' | 'jokerTiles' | 'wildcardTiles'>
 
 export type RemotePlayerActionMessage =
   | { type: 'discard'; handIndex: number; requestId?: string }
   | { type: 'pass'; requestId?: string }
   | { type: 'claim'; action: 'peng' | 'gang' | 'chi'; optionIndex?: number; requestId?: string }
   | { type: 'gang'; kind: 'added' | 'concealed' | 'wind'; tile?: TileType; requestId?: string }
+  | { type: 'green_draw'; requestId?: string }
+  | { type: 'paofeng'; requestId?: string }
+  | { type: 'roll_dice'; requestId?: string }
+  | { type: 'straight_kong'; requestId?: string }
   | { type: 'hu'; requestId?: string }
 
 export interface RemoteActionControllerOptions {
@@ -73,7 +77,7 @@ export function createRemoteActionController({
     const isCongyang = state.rulesetId.value === 'lotus-legacy' || state.rulesetId.value === 'congyang'
     const jokerSet = new Set<TileType>(isCongyang ? state.jokerTiles.value : ['white', ...state.jokerTiles.value])
     const waitsFor = (after: TileType[]) => (isCongyang
-      ? lotusWaitingTiles(after, meldCount, state.jokerTiles.value).length
+      ? lotusWaitingTiles(after, meldCount, state.jokerTiles.value, state.wildcardTiles.value).length
       : waitingTiles(after, meldCount).length)
     let bestIndex = hand.length - 1
     let bestScore = -1
@@ -85,7 +89,7 @@ export function createRemoteActionController({
       const afterDiscard = hand.filter((_, candidate) => candidate !== index)
       const waits = waitsFor(afterDiscard)
       const keepsTenpai = waits > 0
-      // 托管出牌策略：不拆听（保持听牌）优先，其次不打癞子/精牌，最后听口更多。
+      // 托管出牌策略：不拆听（保持听牌）优先，其次不打癞子/钻牌，最后听口更多。
       const score = (keepsTenpai ? 8 : 0) + (jokerSet.has(tile) ? 0 : 4) + Math.min(waits, 3)
       if (score > bestScore) {
         bestScore = score
@@ -131,9 +135,11 @@ export function createRemoteActionController({
   function userGang(tile = getUserKongs()[0]) {
     const user = getUser()
     if (!tile || !user || !isUserTurn()) return
+    const isCongyang = state.rulesetId.value === 'lotus-legacy' || state.rulesetId.value === 'congyang'
+    const hasPengMeld = user.melds.some((meld) => meld.type === 'peng' && meld.tile === tile)
+    if (isCongyang && hasPengMeld) return
     clearCountdown()
     playSound('click.mp3', 0.65)
-    const hasPengMeld = user.melds.some((meld) => meld.type === 'peng' && meld.tile === tile)
     send({ type: 'gang', kind: hasPengMeld ? 'added' : 'concealed', tile })
   }
 
@@ -141,6 +147,34 @@ export function createRemoteActionController({
     clearCountdown()
     playSound('click.mp3', 0.65)
     send({ type: 'gang', kind: 'wind' })
+  }
+
+  function userGreenDraw() {
+    if (!isUserTurn()) return
+    clearCountdown()
+    playSound('click.mp3', 0.65)
+    send({ type: 'green_draw' })
+  }
+
+  function userPaofeng() {
+    if (!isUserTurn()) return
+    clearCountdown()
+    playSound('click.mp3', 0.65)
+    send({ type: 'paofeng' })
+  }
+
+  function userRollDice() {
+    if (!isUserTurn()) return
+    clearCountdown()
+    playSound('click.mp3', 0.65)
+    send({ type: 'roll_dice' })
+  }
+
+  function userStraightKong() {
+    if (!isUserTurn()) return
+    clearCountdown()
+    playSound('click.mp3', 0.65)
+    send({ type: 'straight_kong' })
   }
 
   function userHu() {
@@ -173,6 +207,10 @@ export function createRemoteActionController({
     userGangFromDiscard,
     userGang,
     userWindKong,
+    userGreenDraw,
+    userPaofeng,
+    userRollDice,
+    userStraightKong,
     userHu,
   }
 }

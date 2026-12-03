@@ -67,7 +67,7 @@ const EFFECT_PLAYER_KEY:InjectionKey<EffectPlayer>=Symbol('effect-player')
 export function useEffectPlayer(){return getCurrentInstance()?inject(EFFECT_PLAYER_KEY,null):null}
 
 /**
- * BGM 曲目端口：玩法层（如血流「全场多胡」）用它换循环 BGM，不直接碰音频实现。
+ * BGM 曲目端口：玩法层用它换循环 BGM，不直接碰音频实现。
  * 与 `llmAudioBus`/`useEffectPlayer` 同款做法：`useAudio()` 注册到模块级单例，
  * 玩法层随时取用——联机两条分支（WS / P2P）都不必各自改 App.vue 接线。
  */
@@ -763,7 +763,7 @@ export function useAudio() {
     fadeToBgm(DEFAULT_BGM_FILE, fadeSeconds)
   }
 
-  // 玩法层（血流多胡 BGM 等）通过注册表取端口，不必在 App.vue 里逐分支接线。
+  // 玩法层通过注册表取端口，不必在 App.vue 里逐分支接线。
   const bgmPort: BgmTrackPort = { fadeTo: fadeToBgm, preload: preloadBgmTrack }
   bgmTrackPort = bgmPort
 

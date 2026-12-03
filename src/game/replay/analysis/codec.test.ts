@@ -62,7 +62,7 @@ describe('分析块编码', () => {
   it('往返一致：记录顺序与内容不变，且压缩后不大于原始字节', async () => {
     const writer = createAnalysisBlockWriter()
     for (let index = 0; index < 40; index += 1) writer.push(decisionPart(index))
-    writer.push({ tag: 'config', value: { id: 'c1', rulesVersion: 'lotus-blood-flow-v1', seatControl: ['human', 'llm', 'llm', 'local-ai'] } })
+    writer.push({ tag: 'config', value: { id: 'c1', rulesVersion: 'congyang-v1', seatControl: ['human', 'llm', 'llm', 'local-ai'] } })
     const block = await writer.flush(7) as AnalysisBlock
     expect(['gzip', 'raw']).toContain(block.codec)
     expect(block.storedBytes).toBeLessThanOrEqual(block.rawBytes)

@@ -19,14 +19,11 @@ import { createPlayerSelectors } from '../core/selectors/playerSelectors'
 import type { ServerPlayerDto, ServerSnapshot } from './protocol/dto'
 import type { ServerMessage, SettlementSyncRequest } from './protocol/messages'
 import { decodeServerMessage } from './protocol/decoder'
-import { generateGuestId } from './session/remoteSessionStore'
-import { createBloodFlowSessionStore } from './vibe/bloodFlowSessionStore'
+import { createRemoteSessionStore, generateGuestId } from './session/remoteSessionStore'
 import { createVibeRoomSession } from './vibe/vibeRoomSession'
-import { createBloodFlowRoom } from './vibe/bloodFlowRoom'
 import { createVibeTableInteractionChannel } from './vibe/tableInteractionChannel'
 import { isTableInteractionPacket, isTableSeat, tableHandScope, tableInteractionsActive,
   type TableInteractionEvent } from '../shared/tableInteractions'
-import { decodeBloodFlowPacket } from '../variants/lotus/bloodFlow/network/protocol'
 import { getMockPeerId } from './vibe/mockVibeHub'
 import { createMatchStatsRecorder } from './vibe/matchStatsRecorder'
 import { updatePlayerStats } from './vibe/vibeStats'
@@ -43,7 +40,6 @@ import { createRemoteMatchLifecycle } from './orchestration/remoteMatchLifecycle
 import type { LobbySeat } from './vibe/vibeLobby'
 import {
   createVibeLlmSpeechBarrier,
-  createVibeCoreLlmRuntime,
   createVibeLotusLlmRuntime,
   isVibeLlmSpeechAck,
   resolveHostLlmSelections,
@@ -54,10 +50,8 @@ import {
   type VibeHostLlmRuntime,
 } from './vibe/vibeLlm'
 import { getLocalTtsClient } from '../llm/localTtsClient'
-import type { PlayerController } from '../core/controllers/playerController'
 import type { LotusController } from '../variants/lotus/lotusControllers'
 import type { LlmSpeechPriority } from '../llm/speechPolicy'
-import { useGame } from '../core/local/useGame'
 import { useLotusGame } from '../variants/lotus/lotusGame'
 import { startHostGame, type HostOpeningData } from './host/hostGameRunner'
 import { createReplayRecorder } from '../replay/recorder'
@@ -77,7 +71,6 @@ import type { ReplayStorage } from '../replay/storage'
 import type { AnalysisRecorder } from '../replay/analysis/recorder'
 import type { AnalysisSeatControl } from '../replay/analysis/types'
 import { getRuleVariant } from '../core/rules/ruleVariants'
-import { RemotePlayerController } from './host/remotePlayerController'
 import { LotusRemotePlayerController } from './host/lotusRemotePlayerController'
 import { verifySnapshot } from './antiCheat/publicStateVerifier'
 import { runCommittedShuffle, type ShuffleStartMessage } from './antiCheat/committedShuffle'
@@ -116,6 +109,18 @@ function sendToEngine(game: GamePort, message: RemotePlayerActionMessage) {
     case 'gang':
       if (message.kind === 'wind') game.capabilities.value.windKong?.execute()
       else game.userGang(message.tile)
+      return
+    case 'green_draw':
+      game.capabilities.value.greenDraw?.execute()
+      return
+    case 'paofeng':
+      game.capabilities.value.paofeng?.execute()
+      return
+    case 'roll_dice':
+      game.capabilities.value.rollDice?.execute()
+      return
+    case 'straight_kong':
+      game.capabilities.value.straightKong?.execute()
       return
     case 'hu':
       game.userHu()
@@ -296,7 +301,7 @@ interface UseVibeRemoteGameOptions {
    */
   replayStorage?: ReplayStorage | null
   /**
-   * AI 分析记录（§6）：App 的分析会话代理。联机对局的分析由血流房间驱动 ——
+   * AI 分析记录（§6）：App 的分析会话代理。联机对局的分析由房间会话驱动 ——
    * 本机座位（客机）/ AI 座位（房主）的决策照常入账，房主在局后产出赛后私有复现数据并下发。
    * 不传或分析关闭时为 null：整条路径零成本。
    */
@@ -324,7 +329,7 @@ export function useVibeRemoteGame({
   // 本地 Mock 的多个标签页共享 localStorage，但每个标签页的 SDK peer 是独立的。
   // 用 peer 隔离应用层会话，避免旧会话恢复把不同标签页误合并成同一玩家。
   const sessionNamespace = import.meta.env.DEV ? `mock:${getMockPeerId()}` : undefined
-  const sessionStore = createBloodFlowSessionStore(undefined, { namespace: sessionNamespace })
+  const sessionStore = createRemoteSessionStore(undefined, { namespace: sessionNamespace })
   // 首次进入生成并持久化访客身份：playerId 是重进时恢复原座位的稳定索引。
   // selfHost/真实 SDK 每次连接 peerId 都是新的（mock 的 peerId 才按标签页稳定），
   // 不能拿 peerId 当身份；若 playerId 恒为空，房主大厅会把座位记录回退成旧
@@ -341,8 +346,8 @@ export function useVibeRemoteGame({
     scoreFlowEvent, result, winEffect, winPresentation, revealHands,
     winningPlayerIndex, round, dealer, honba, matchType, matchFinished,
     dealAnimation, openingStage, diceValues, diceThrowerIndex, userDrewThisTurn, waitingNextRound,
-    secondDice, flipTile, jokerTiles, wildcardTiles, flipStack, openingStack, wallBreakIndex,
-    turnCanHu, turnCanWindKong,
+    secondDice, flipTile, jokerTiles, wildcardTiles, flipStack, flipBottomTaken, wallSlots, openingStack, wallBreakIndex,
+    turnCanHu, turnCanWindKong, turnCanGreenDraw, turnCanPaofeng, turnCanRollDice, turnCanStraightKong,
   } = state
 
   // SDK 大厅状态：isHost + LobbySeat 座位表（取代 isCreator/creatorSeat/rejoinCode）。
@@ -504,7 +509,7 @@ export function useVibeRemoteGame({
     }).catch(() => {})
   }
   let hostLlmSelections: HostLlmSeatSelection[] = []
-  let activeHostLlmRuntime: VibeHostLlmRuntime<PlayerController> | VibeHostLlmRuntime<LotusController> | null = null
+  let activeHostLlmRuntime: VibeHostLlmRuntime<LotusController> | null = null
   let llmMessageSequence = 0
   let lastPresentedLlmSequence = 0
   let lastPresentedLlmEpoch = ''
@@ -527,25 +532,6 @@ export function useVibeRemoteGame({
     enableAIForSeat(seat: number, options?: { requireRecoveryExpired?: boolean }): boolean
   } | null>(null)
   let handleRoundShuffleStart: (room: VibeHubSDK.Room, message: ShuffleStartMessage, fromPeerId: string) => void = () => {}
-  const bloodFlowRoom = createBloodFlowRoom({ playSound, playSoundAndWait, getThemeName: getTableThemeName, animeFixedTts,
-    getSeat: () => mySeat.value, getMode: () => matchType.value, getIsHost: () => isHost.value,
-    // 联机牌谱：血流房主用权威旁观视角录制全知牌谱并广播（未配置存储时整体关闭）
-    replayStorage,
-    // §6 分析记录：本机座位/AI 座位的决策与赛后私有复现数据（分析关闭时为 null，零成本）
-    analysis,
-    ...(onAnalysisMatchId ? { onAnalysisMatchId } : {}),
-    getPrivateAiSelections: () => hostLlmSelections,
-    onAutoPlayChanged: enabled => { autoPlay.value = enabled },
-    getVerifiedBindings: () => new Map(lobbySeats.value.map(s => [s.peerId, s.seat])),
-    getPlayerProfile: seat => {
-      const human = lobbySeats.value.find(s => s.seat === seat)
-      if (human) return { name: human.nickname, avatar: human.avatar, characterId: human.characterId ?? (seat === 0 ? getCharacterId() : undefined), playerKind: 'human', isLlm: false }
-      const ai = plannedAiSeats.value.find(s => s.seat === seat)
-      return ai ? { name: ai.nickname, avatar: ai.avatar, playerKind: 'llm', isLlm: true } : { playerKind: 'bot', isLlm: false }
-    },
-    leave: () => { void roomSession.leaveRoom().then(() => clearSavedSession()) },
-    onError: message => { sessionError.value = message },
-  })
   // 刷新/手动重进不会再次收到大厅 lobby_start；保留一个独立的客户端洗牌处理器，
   // 让已经进入对局的新 Room 也能接收房主重放的 round_shuffle_start。
   let resumedShuffleRoom: VibeHubSDK.Room | null = null
@@ -637,17 +623,6 @@ export function useVibeRemoteGame({
               console.warn('[client] 后续局承诺洗牌未完成:', error)
             }
           })
-      }
-      if (rulesetId.value === 'lotus-blood-flow') {
-        if (isHost.value) {
-          const resolved = resolveHostLlmSelections(hostLlmSelections, new Set(seatByPeer.values()))
-          hostLlmSelections = resolved.privateSeats; plannedAiSeats.value = resolved.publicSeats
-        }
-        hostGame.value?.stop(); hostGame.value = null
-        phase.value = 'playing'
-        transport.open({ signalOnly: isHost.value })
-        bloodFlowRoom.attach(room, openingPromise, seatByPeer)
-        return
       }
       if (!isHost.value) {
         // 客户端：开局由房主广播的 round_start/state_snapshot 驱动。
@@ -758,68 +733,36 @@ export function useVibeRemoteGame({
         }
         handleMessage(message)
       }
-      const effectiveRuleset = rulesetId.value === 'congyang' ? 'lotus-legacy' : rulesetId.value
-      if (effectiveRuleset === 'lotus-legacy') {
-        const llmRuntime = createVibeLotusLlmRuntime(resolvedLlm.privateSeats, { onMessage: emitHostLlmMessage })
-        activeHostLlmRuntime = llmRuntime
-        hostReplayFinalized = false
-        hostGame.value = startHostGame({
-          room,
-          rulesetId: effectiveRuleset,
-          mode: matchType.value,
-          seatByPeer,
-          seatNames,
-          seatAvatars,
-          seatCharacters,
-          createController: (r, peerId, onPending, onAI, requestContext) => new LotusRemotePlayerController(r, peerId, onPending, undefined, onAI, requestContext),
-          createGame: (controllers, waitForOpeningReady) => useLotusGame({
-            remoteControllers: controllers,
-            aiControllers: llmRuntime.controllers,
-            aiPlayerSeeds: llmRuntime.seeds,
-            countdownEnabled: false,
-            headless: true,
-            waitForOpeningReady,
-            // 联机牌谱：房主引擎产出全知牌谱（未配置存储时为 undefined，零行为变化）
-            recorder: hostReplayRecorder?.hooks,
-          }),
-          opening: openingPromise,
-          getSeatByPeer: () => new Map(lobbySeats.value.filter((s) => s.seat > 0).map((s) => [s.peerId, s.seat])),
-          onLocalSnapshot,
-          onLocalEvent,
-          onPeerRecovered: replayActiveRoundShuffle,
-          openingBarrier: true,
-        })
-      } else {
-        const llmRuntime = createVibeCoreLlmRuntime(resolvedLlm.privateSeats, { onMessage: emitHostLlmMessage })
-        activeHostLlmRuntime = llmRuntime
-        hostReplayFinalized = false
-        hostGame.value = startHostGame({
-          room,
-          rulesetId: rulesetId.value,
-          mode: matchType.value,
-          seatByPeer,
-          seatNames,
-          seatAvatars,
-          seatCharacters,
-           createController: (r, peerId, onPending, onAI, requestContext) => new RemotePlayerController(r, peerId, onPending, undefined, onAI, requestContext),
-          createGame: (controllers, waitForOpeningReady) => useGame({
-            remoteControllers: controllers,
-            aiControllers: llmRuntime.controllers,
-            aiPlayerSeeds: llmRuntime.seeds,
-            countdownEnabled: false,
-            headless: true,
-            waitForOpeningReady,
-            // 联机牌谱：房主引擎产出全知牌谱（未配置存储时为 undefined，零行为变化）
-            recorder: hostReplayRecorder?.hooks,
-          }),
-          opening: openingPromise,
-          getSeatByPeer: () => new Map(lobbySeats.value.filter((s) => s.seat > 0).map((s) => [s.peerId, s.seat])),
-          onLocalSnapshot,
-          onLocalEvent,
-          onPeerRecovered: replayActiveRoundShuffle,
-          openingBarrier: true,
-        })
-      }
+      const effectiveRuleset = 'lotus-legacy'
+      const llmRuntime = createVibeLotusLlmRuntime(resolvedLlm.privateSeats, { onMessage: emitHostLlmMessage })
+      activeHostLlmRuntime = llmRuntime
+      hostReplayFinalized = false
+      hostGame.value = startHostGame({
+        room,
+        rulesetId: effectiveRuleset,
+        mode: matchType.value,
+        seatByPeer,
+        seatNames,
+        seatAvatars,
+        seatCharacters,
+        createController: (r, peerId, onPending, onAI, requestContext) => new LotusRemotePlayerController(r, peerId, onPending, undefined, onAI, requestContext),
+        createGame: (controllers, waitForOpeningReady) => useLotusGame({
+          remoteControllers: controllers,
+          aiControllers: llmRuntime.controllers,
+          aiPlayerSeeds: llmRuntime.seeds,
+          countdownEnabled: false,
+          headless: true,
+          waitForOpeningReady,
+          // 联机牌谱：房主引擎产出全知牌谱（未配置存储时为 undefined，零行为变化）
+          recorder: hostReplayRecorder?.hooks,
+        }),
+        opening: openingPromise,
+        getSeatByPeer: () => new Map(lobbySeats.value.filter((s) => s.seat > 0).map((s) => [s.peerId, s.seat])),
+        onLocalSnapshot,
+        onLocalEvent,
+        onPeerRecovered: replayActiveRoundShuffle,
+        openingBarrier: true,
+      })
       // 新房主引擎即使复用了同一个房间号，也拥有全新的 authorityEpoch。
       // 房主自视快照不经过客户端 handleMessage 的 epoch 切换门禁，因此这里
       // 显式把两个本地协调器切到新生命周期，避免返回大厅后再次开局仍沿用旧序号。
@@ -1007,10 +950,6 @@ export function useVibeRemoteGame({
       })
     },
     onClosed: () => {
-      if (rulesetId.value === 'lotus-blood-flow') {
-        bloodFlowRoom.interrupt('房主已关闭房间，保留最后已确认流水')
-        return
-      }
       // 房主主动离开/解散房间（lobby_closed）：
       // - 大厅：提示「房主已关闭房间」并离开（不再干等「网络断开，正在重连」）；
       // - 对局中：只标记权威不可用并尝试恢复，不得在客户端本地伪造最终排名。
@@ -1031,9 +970,7 @@ export function useVibeRemoteGame({
     getRoom: () => roomSession.getRoom(),
     getScope: tableInteractionScope,
     getSeat: () => mySeat.value,
-    getPeerSeat: peer => rulesetId.value === 'lotus-blood-flow'
-      ? bloodFlowRoom.tableInteractionSeat(peer)
-      : hostGame.value?.getLivePeerSeats().get(peer),
+    getPeerSeat: peer => hostGame.value?.getLivePeerSeats().get(peer),
     isHost: () => isHost.value,
     acceptHost: (room, peer) => acceptPinnedHostMessage(room, peer, 'table_interaction'),
     onEvent: onTableInteraction,
@@ -1042,7 +979,6 @@ export function useVibeRemoteGame({
   watch([roomId, mySeat, rulesetId, lobbySeats], () => {
     const active = roomSession.getRoom()
     if (active) tableInteractionChannel.attach(active)
-    if (rulesetId.value === 'lotus-blood-flow' && active && mySeat.value >= 0) bloodFlowRoom.attach(active)
   })
 
   // ── 传输层：join 后由 vibeRoomTransport 绑定一次 ──
@@ -1063,13 +999,6 @@ export function useVibeRemoteGame({
 
   function tableInteractionScope() {
     if (!roomId.value || !isTableSeat(mySeat.value) || (!isHost.value && wsStatus.value !== 'connected')) return
-    if (rulesetId.value === 'lotus-blood-flow') {
-      const port = bloodFlowRoom.port
-      const table = port.capabilities.value.bloodFlow
-      if (table?.status === 'playing' && !table.roundResult && !port.matchFinished.value
-        && tableInteractionsActive(port.phase.value)) return table.roundId
-      return
-    }
     const active = isHost.value ? hostGame.value?.game : state
     if (!active || active.players.length !== 4 || active.matchFinished.value || !tableInteractionsActive(active.phase.value)) return
     const epoch = isHost.value ? hostGame.value?.authorityEpoch : requestCoordinator.getAuthorityEpoch()
@@ -1286,7 +1215,7 @@ export function useVibeRemoteGame({
     state: {
       phase, players, wall, wallCount, wallHeadDrawn, currentPlayer, selectedIndex,
       actionPrompt, lastDiscard, result, winEffect, winPresentation, revealHands,
-      winningPlayerIndex, round, dealer, honba, diceValues, secondDice, flipTile, jokerTiles, wildcardTiles, flipStack, openingStack, wallBreakIndex, diceThrowerIndex, openingStage, dealAnimation, announcement,
+      winningPlayerIndex, round, dealer, honba, diceValues, secondDice, flipTile, jokerTiles, wildcardTiles, flipStack, flipBottomTaken, wallSlots, openingStack, wallBreakIndex, diceThrowerIndex, openingStage, dealAnimation, announcement,
     },
     toLocalSeat: toLocal,
     mapPlayers: (value) => rotatePlayers(value),
@@ -1328,6 +1257,7 @@ export function useVibeRemoteGame({
 
   const user = computed(() => players[0])
   const isUserTurn = computed(() => currentPlayer.value === 0 && phase.value === 'discard')
+  const isCongyangRuleset = () => rulesetId.value === 'lotus-legacy' || rulesetId.value === 'congyang'
   const { userCanHu, userKongs, userCurrentWaits, userTingOptions, userDiscardWaits } = createPlayerSelectors({
     players,
     user,
@@ -1335,18 +1265,21 @@ export function useVibeRemoteGame({
     isUserTurn,
     userDrewThisTurn,
     selectedIndex,
-    getRuleset: () => (rulesetId.value === 'lotus-legacy' ? LOTUS_RULESET : undefined),
+    getRuleset: () => (isCongyangRuleset() ? LOTUS_RULESET : undefined),
     getJokers: () => jokerTiles.value,
     getWildcards: () => wildcardTiles.value,
   })
   const remoteUserKongs = computed<TileType[]>(() => {
     if (!user.value || !isUserTurn.value || !userDrewThisTurn.value) return []
-    const concealed = rulesetId.value === 'lotus-legacy'
+    const isCongyang = isCongyangRuleset()
+    const concealed = isCongyang
       ? LOTUS_RULESET.win.concealedKongs(user.value.hand, { jokers: jokerTiles.value })
       : userKongs.value
-    const added = user.value.melds
-      .filter((meld) => meld.type === 'peng' && user.value!.hand.includes(meld.tile))
-      .map((meld) => meld.tile)
+    const added = isCongyang
+      ? []
+      : user.value.melds
+        .filter((meld) => meld.type === 'peng' && user.value!.hand.includes(meld.tile))
+        .map((meld) => meld.tile)
     return [...new Set([...concealed, ...added])]
   })
   // 房主自己的回合不会经过 requestCoordinator，因此快照状态里没有
@@ -1356,11 +1289,22 @@ export function useVibeRemoteGame({
   const remoteUserCanHu = computed(() => isHost.value
     ? (hostGame.value?.game.userCanHu.value ?? false)
     : (turnCanHu.value || userCanHu.value))
-  // 房主自己的回合同样不走 requestCoordinator，风杠可用性必须镜像权威引擎的判定
-  // （否则房主永远收不到 turn_request 的 canWindKong，风杠按钮要么不出现要么乱出现）。
+  // 房主自己的回合同样不走 requestCoordinator，风杠/跑风/掷色子/直杠可用性必须镜像权威引擎的判定
   const remoteUserHasWindKong = computed(() => isHost.value
     ? (hostGame.value?.game.capabilities.value.windKong?.available ?? false)
     : turnCanWindKong.value)
+  const remoteUserCanGreenDraw = computed(() => isHost.value
+    ? (hostGame.value?.game.capabilities.value.greenDraw?.available ?? false)
+    : (isUserTurn.value && turnCanGreenDraw.value))
+  const remoteUserCanPaofeng = computed(() => isHost.value
+    ? (hostGame.value?.game.capabilities.value.paofeng?.available ?? false)
+    : (isUserTurn.value && turnCanPaofeng.value))
+  const remoteUserCanRollDice = computed(() => isHost.value
+    ? (hostGame.value?.game.capabilities.value.rollDice?.available ?? false)
+    : (isUserTurn.value && turnCanRollDice.value))
+  const remoteUserCanStraightKong = computed(() => isHost.value
+    ? (hostGame.value?.game.capabilities.value.straightKong?.available ?? false)
+    : (isUserTurn.value && turnCanStraightKong.value))
   const roundLabel = computed(() => `第${round.value}局`)
   const matchName = computed(() => MATCH_NAMES[matchType.value])
   const standings = computed(() => rankVibeMatchStandings(players
@@ -1387,12 +1331,13 @@ export function useVibeRemoteGame({
     userGangFromDiscard,
     userGang,
     userWindKong,
+    userGreenDraw,
+    userPaofeng,
+    userRollDice,
+    userStraightKong,
     userHu,
   } = remoteActionController
-  const toggleAutoPlay = () => {
-    if (rulesetId.value === 'lotus-blood-flow') bloodFlowRoom.setAutoPlay(!autoPlay.value)
-    else legacyToggleAutoPlay()
-  }
+  const toggleAutoPlay = legacyToggleAutoPlay
 
   const requestCoordinator = createRequestCoordinator({
     state,
@@ -2006,7 +1951,6 @@ export function useVibeRemoteGame({
   }
 
   function requestAuthorityRecovery(reason: string) {
-    if (rulesetId.value === 'lotus-blood-flow') { bloodFlowRoom.recover(); return }
     if (isHost.value || state.matchFinished.value) return
     state.sessionStatus.value = 'reconnecting'
     transientEventPresenter.announce('房主连接中断，正在恢复牌局', 'gold')
@@ -2021,7 +1965,6 @@ export function useVibeRemoteGame({
     hostGoneBoundRoom = room
     room.onPeer((event) => {
       if (hostGoneBoundRoom !== room) return
-      if (rulesetId.value === 'lotus-blood-flow') return // dedicated flow preserves its confirmed ledger
       if (event.type === 'error') return
       if (event.type === 'relay') {
         if (event.active) {
@@ -2086,15 +2029,6 @@ export function useVibeRemoteGame({
     // 远端动作、continue、洗牌承诺分别由 hostGameRunner 的专用监听器处理。
     if (isHost.value && fromPeerId) return
     const room = roomSession.getRoom()
-    if (rulesetId.value === 'lotus-blood-flow') {
-      const packet = decodeBloodFlowPacket(raw)
-      if (packet && room && packet.roomId === room.roomId && (!fromPeerId || acceptPinnedHostMessage(room, fromPeerId, packet.kind))) {
-        clearHostGoneTimer()
-        // Private views are consumed by bloodFlowRoom; old single-win timelines never see them.
-        if ('authorityEpoch' in packet) requestCoordinator.setAuthorityEpoch(packet.authorityEpoch)
-        return
-      }
-    }
     if (isShuffleStartMessage(raw)) {
       if (room && fromPeerId) handleRoundShuffleStart(room, raw, fromPeerId)
       return
@@ -2329,25 +2263,22 @@ export function useVibeRemoteGame({
   }
   const remoteActions = {
     ...roomSession,
-    createRoom: (mode: MatchType, capacity: number, rulesetId: 'lotus-classic' | 'lotus-legacy' | 'lotus-blood-flow' = 'lotus-classic') => (
+    createRoom: (mode: MatchType, capacity: number, rulesetId: 'congyang' | 'lotus-legacy' = 'congyang') => (
       roomSession.createRoom(mode, capacity, rulesetId, getTableThemeName())
     ),
     configureAiSeats,
     configureTableTheme,
     async leaveRoom() {
-      bloodFlowRoom.stop()
       await roomSession.leaveRoom()
       clearSavedSession()
     },
     async closeRoom() {
-      bloodFlowRoom.stop()
       await roomSession.closeRoom()
       clearSavedSession()
     },
   }
 
   function cleanup() {
-    bloodFlowRoom.stop()
     hostGame.value?.stop()
     closeConnection()
     clearTimers()
@@ -2358,12 +2289,6 @@ export function useVibeRemoteGame({
   if (instance) onBeforeUnmount(cleanup)
 
   return defineGamePort({
-    bloodFlowPort: bloodFlowRoom.port,
-    /**
-     * §6 场末分析收尾：把还在路上的赛后复现数据结清（等一小段，仍未到就如实记"未收到"）。
-     * **必须在 `analysis.finish()` 之前 await** —— 会话结束后的写入会被丢弃，"还没收到"就会变成空白。
-     */
-    settleBloodFlowAnalysis: (graceMs?: number) => bloodFlowRoom.settleAnalysis(graceMs),
     // 远程会话
     sessionStatus, wsStatus, sessionError, roomId, mySeat, nickname, avatar, playerId,
     isHost, hostGame, roomSeats: lobbySeats, aiSeats: plannedAiSeats, roomTimeLimit, waitingNextRound, rulesetId,
@@ -2372,7 +2297,7 @@ export function useVibeRemoteGame({
     scheduleRejoinRetry,
     resetRejoinRetry,
     rejoining,
-    secondDice, flipTile, jokerTiles, wildcardTiles, flipStack, openingStack, wallBreakIndex,
+    secondDice, flipTile, jokerTiles, wildcardTiles, flipStack, flipBottomTaken, wallSlots, openingStack, wallBreakIndex,
     signalQuality, autoPlay, toggleAutoPlay,
     tableInteractionReady, sendTableInteraction: tableInteractionChannel.send,
     remoteActions,
@@ -2387,15 +2312,21 @@ export function useVibeRemoteGame({
     capabilities: computed(() => ({
       chi: { choose: userChi },
       windKong: { available: remoteUserHasWindKong.value, execute: userWindKong },
+      greenDraw: { available: remoteUserCanGreenDraw.value, execute: userGreenDraw },
+      paofeng: { available: remoteUserCanPaofeng.value, execute: userPaofeng },
+      rollDice: { available: remoteUserCanRollDice.value, execute: userRollDice },
+      straightKong: { available: remoteUserCanStraightKong.value, execute: userStraightKong },
       lotusTable: {
         flipTile: flipTile.value,
         jokerTiles: jokerTiles.value,
         wildcardTiles: wildcardTiles.value,
         wallBreakIndex: wallBreakIndex.value,
         flipStack: flipStack.value,
+        flipBottomTaken: flipBottomTaken.value,
+        wallSlots: wallSlots.value,
       },
     })), startGame: resetAll, selectTile, clearUserSelection, userDiscard, userPass, userPeng,
-    userGangFromDiscard, userGang, userChi, userWindKong, userHu,
+    userGangFromDiscard, userGang, userChi, userWindKong, userGreenDraw, userPaofeng, userRollDice, userStraightKong, userHu,
     nextRound, returnToLobby, tileName, debugPreviewWin: () => {},
   })
 }

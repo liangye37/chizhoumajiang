@@ -69,4 +69,27 @@ describe('莲花麻将 LLM 确定性空吃拦截', () => {
       chiOptions: [emptyChi], jokers,
     })).toEqual([emptyChi])
   })
+
+  it('红中替代钻牌凑成自摸时直接短路胡牌，不请求模型', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const controller = new LotusLlmController(provider)
+    // 钻牌 m2，红中替代 m2 与 m1/m3 成顺，手牌 14 张满足自摸。
+    const winHand: TileType[] = [
+      'm1', 'red', 'm3', 'p4', 'p5', 'p6', 's7', 's8', 's9', 'east', 'east', 'east', 'north', 'north',
+    ]
+    const action = await controller.requestTurn({
+      hand: winHand,
+      melds: [],
+      exposedMelds: 0,
+      kongBloom: false,
+      skipDraw: false,
+      isDealer: false,
+      jokers: ['m2'],
+      jokerTiles: ['m2'],
+      wildcardTiles: ['red'],
+    })
+    expect(action).toEqual({ kind: 'win' })
+    expect(fetch).not.toHaveBeenCalled()
+  })
 })

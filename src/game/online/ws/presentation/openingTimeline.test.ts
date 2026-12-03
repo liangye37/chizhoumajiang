@@ -131,7 +131,7 @@ describe('openingTimeline', () => {
     expect(state.openingStage.value).toBe('flip')
     expect(state.flipTile.value).toBe('m1')
     expect(state.flipStack.value).toBe(4)
-    expect(state.announcement.value?.text).toContain('翻精')
+    expect(state.announcement.value?.text).toContain('翻钻')
     await vi.advanceTimersByTimeAsync(1200)
     expect(state.diceThrowerIndex.value).toBe(3)
     expect(state.diceValues.value).toEqual([4, 6])
@@ -150,8 +150,8 @@ describe('openingTimeline', () => {
       openingStack: 18, wallBreakIndex: 36,
     })
 
-    expect(state.wallCount.value).toBe(134)
-    expect(state.wall.value).toHaveLength(134)
+    expect(state.wallCount.value).toBe(135)
+    expect(state.wall.value).toHaveLength(135)
     expect(state.jokerTiles.value).toEqual(['p2', 'p3'])
     expect(state.wildcardTiles.value).toEqual(['white'])
     expect(state.flipStack.value).toBe(7)
@@ -159,6 +159,23 @@ describe('openingTimeline', () => {
     expect(state.wallBreakIndex.value).toBe(36)
     // 指示牌（flipTile）由 round_start 消息在翻精阶段才翻出；翻精墩（flipStack）开局即保留。
     expect(state.flipTile.value).toBeNull()
+  })
+
+  it('uses the 135-tile flip wall size for congyang snapshots', () => {
+    const { state, timeline } = harness()
+    timeline.start({
+      kind: 'round_start', matchStarted: true, round: 1, dealer: 2, honba: 0,
+      dice: [2, 5], secondDice: [4, 6], flipTile: 'm1', flipStack: 4, flipSeat: 1,
+    })
+    timeline.captureSnapshot({
+      ...snapshot(), rulesetId: 'congyang', wallCount: 83,
+      wall: Array<TileType>(83).fill('s1'), secondDice: [4, 6], flipTile: 'p2',
+      jokerTiles: ['p3'], wildcardTiles: ['red'], flipStack: 7,
+      openingStack: 18, wallBreakIndex: 36,
+    })
+
+    expect(state.wallCount.value).toBe(135)
+    expect(state.wall.value).toHaveLength(135)
   })
 
   it('cancels pending animation without sending readiness', async () => {

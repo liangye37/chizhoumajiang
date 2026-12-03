@@ -37,7 +37,7 @@ test('大厅显示当前玩法，并分别查询各玩法剩余房间', async ({
   await enterLobby(page, '玩法容量验收', baseURL!)
   // 只占用经典玩法的名额，用真实后端确认其他玩法的剩余容量独立计算。
   const created = await page.request.post('/api/rooms', {
-    data: { mode: 'east', capacity: 4, rulesetId: 'lotus-classic' },
+    data: { mode: 'east', capacity: 4, rulesetId: 'congyang' },
   })
   expect(created.ok()).toBe(true)
   const { roomId } = await created.json()
@@ -46,9 +46,7 @@ test('大厅显示当前玩法，并分别查询各玩法剩余房间', async ({
   const { seat, rejoinCode } = await joined.json()
   try {
     const rules = [
-      { id: 'lotus-classic', name: '莲花广麻' },
-      { id: 'lotus-legacy', name: '莲花麻将' },
-      { id: 'lotus-blood-flow', name: '莲花麻将·血流' },
+      { id: 'congyang', name: '池州麻将' },
     ]
     for (const [index, rule] of rules.entries()) {
       const metaResponse = page.waitForResponse(response => (
@@ -75,7 +73,7 @@ test('大厅显示当前玩法，并分别查询各玩法剩余房间', async ({
   }
 })
 
-for (const [ruleIndex, rule] of ['莲花广麻', '莲花麻将', '莲花麻将·血流'].entries()) {
+for (const [ruleIndex, rule] of ['池州麻将'].entries()) {
   test(`${rule}：原后端建房、两端开局、刷新后凭会话恢复`, async ({ browser, baseURL }) => {
     const hostContext = await browser.newContext()
     const guestContext = await browser.newContext()
@@ -91,14 +89,6 @@ for (const [ruleIndex, rule] of ['莲花广麻', '莲花麻将', '莲花麻将·
       await enterLobby(host, 'WS房主', baseURL!)
       const code = await createLobbyRoom(host, ruleIndex)
       await enterLobby(guest, 'WS客人', baseURL!)
-      if (rule === '莲花广麻') {
-        // 本机上次选了血流也应按目标房间元数据切回经典 WS 端口。
-        await guest.getByRole('radio', { name: /单机对战/ }).click()
-        await guest.locator('.game-settings button').filter({ hasText: '玩法' }).click()
-        await guest.locator('.rule-picker-options button').nth(2).click()
-        await guest.getByRole('button', { name: '确定', exact: true }).click()
-        await guest.getByRole('radio', { name: /联机对战/ }).click()
-      }
       await guest.getByRole('button', { name: '加入房间', exact: true }).click()
       await guest.getByPlaceholder('输入 6 位房间码').fill(code)
       await guest.getByRole('button', { name: '确认加入', exact: true }).click()
@@ -130,7 +120,7 @@ for (const [ruleIndex, rule] of ['莲花广麻', '莲花麻将', '莲花麻将·
   })
 }
 
-for (const [ruleIndex, rule] of [[0, '莲花广麻'], [2, '莲花麻将·血流']] as const) {
+for (const [ruleIndex, rule] of [[0, '池州麻将']] as const) {
   test(`${rule}：终局返回房间，房间回读失败也不会显示暂离`, async ({ page, baseURL }) => {
     await enterLobby(page, '终局验收', baseURL!)
     const code = await createLobbyRoom(page, ruleIndex)

@@ -90,7 +90,7 @@ export function useRemoteGame({
     winningPlayerIndex, round, dealer, honba, matchType, matchFinished,
     dealAnimation, openingStage, diceValues, diceThrowerIndex, userDrewThisTurn, waitingNextRound,
     secondDice, flipTile, jokerTiles, wildcardTiles, flipStack, openingStack, wallBreakIndex,
-    turnCanHu, turnCanWindKong,
+    turnCanHu, turnCanWindKong, turnCanGreenDraw, turnCanPaofeng, turnCanRollDice, turnCanStraightKong,
   } = state
   // 房间权威主题：房主改主题广播全房，非房主只读（本地 tableThemeName 随它同步）。
   const roomTableThemeName = ref<TableThemeName>('jade')
@@ -218,6 +218,7 @@ export function useRemoteGame({
 
   const user = computed(() => players[0])
   const isUserTurn = computed(() => currentPlayer.value === 0 && phase.value === 'discard')
+  const isCongyangRuleset = () => rulesetId.value === 'lotus-legacy' || rulesetId.value === 'congyang'
   const { userCanHu, userKongs, userCurrentWaits, userTingOptions, userDiscardWaits } = createPlayerSelectors({
     players,
     user,
@@ -225,24 +226,27 @@ export function useRemoteGame({
     isUserTurn,
     userDrewThisTurn,
     selectedIndex,
-    getRuleset: () => (rulesetId.value === 'lotus-legacy' ? LOTUS_RULESET : undefined),
+    getRuleset: () => (isCongyangRuleset() ? LOTUS_RULESET : undefined),
     getJokers: () => jokerTiles.value,
     getWildcards: () => wildcardTiles.value,
   })
   const remoteUserKongs = computed<TileType[]>(() => {
     if (!user.value || !isUserTurn.value || !userDrewThisTurn.value) return []
-    const concealed = rulesetId.value === 'lotus-legacy'
+    const isCongyang = isCongyangRuleset()
+    const concealed = isCongyang
       ? LOTUS_RULESET.win.concealedKongs(user.value.hand, { jokers: jokerTiles.value })
       : userKongs.value
-    const added = user.value.melds
-      .filter((meld) => meld.type === 'peng' && user.value!.hand.includes(meld.tile))
-      .map((meld) => meld.tile)
+    const added = isCongyang
+      ? []
+      : user.value.melds
+        .filter((meld) => meld.type === 'peng' && user.value!.hand.includes(meld.tile))
+        .map((meld) => meld.tile)
     return [...new Set([...concealed, ...added])]
   })
   // turnCanHu/turnCanWindKong 只对「本家当前回合」有效：快照不会复位它们，
   // 必须用 isUserTurn 兜底，否则他人回合仍会残留可点的「胡」「风杠」按钮。
   const remoteUserCanHu = computed(() => isUserTurn.value && (
-    rulesetId.value === 'lotus-legacy' ? turnCanHu.value : (turnCanHu.value || userCanHu.value)
+    isCongyangRuleset() ? turnCanHu.value : (turnCanHu.value || userCanHu.value)
   ))
   const windName = computed(() => (round.value > 4 ? '南' : '东'))
   const handNumber = computed(() => ((round.value - 1) % 4) + 1)
@@ -274,6 +278,10 @@ export function useRemoteGame({
     userGangFromDiscard,
     userGang,
     userWindKong,
+    userGreenDraw,
+    userPaofeng,
+    userRollDice,
+    userStraightKong,
     userHu,
   } = remoteActionController
 
@@ -404,7 +412,7 @@ export function useRemoteGame({
       nickname.value = msg.nickname
       rejoinCode.value = msg.rejoinCode
       matchType.value = msg.mode
-      rulesetId.value = msg.rulesetId ?? 'lotus-classic'
+      rulesetId.value = msg.rulesetId ?? 'congyang'
       roomTableThemeName.value = msg.theme ?? 'jade'
       // 恢复终局房间时，首次 REST 回读可能早于 WS 确认座位；立刻补算房主身份。
       isCreator.value = creatorSeat.value != null && msg.seat === creatorSeat.value
@@ -636,6 +644,10 @@ export function useRemoteGame({
     capabilities: computed(() => ({
       chi: { choose: userChi },
       windKong: { available: turnCanWindKong.value && isUserTurn.value, execute: userWindKong },
+      greenDraw: { available: turnCanGreenDraw.value && isUserTurn.value, execute: userGreenDraw },
+      paofeng: { available: turnCanPaofeng.value && isUserTurn.value, execute: userPaofeng },
+      rollDice: { available: turnCanRollDice.value && isUserTurn.value, execute: userRollDice },
+      straightKong: { available: turnCanStraightKong.value && isUserTurn.value, execute: userStraightKong },
       lotusTable: {
         flipTile: flipTile.value,
         jokerTiles: jokerTiles.value,
@@ -644,7 +656,7 @@ export function useRemoteGame({
         flipStack: flipStack.value,
       },
     })), startGame, selectTile, clearUserSelection, userDiscard, userPass, userPeng,
-    userGangFromDiscard, userGang, userChi, userWindKong, userHu,
+    userGangFromDiscard, userGang, userChi, userWindKong, userGreenDraw, userPaofeng, userRollDice, userStraightKong, userHu,
     nextRound, returnToLobby, tileName, debugPreviewWin,
     updatePresentationAudioMode,
     tableInteractionReady: roomSocket.tableInteractionReady,

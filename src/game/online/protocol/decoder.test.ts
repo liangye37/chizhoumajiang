@@ -185,6 +185,9 @@ describe('decodeServerMessage', () => {
     expect(decodeServerMessage(message)).toBe(message)
     expect(decodeServerMessage({ ...message, wallBreakIndex: '36' })).toBeNull()
     expect(decodeServerMessage({ ...message, jokerTiles: ['m10'] })).toBeNull()
+    expect(decodeServerMessage({ ...message, wallSlots: [0, 21, 135] })).toBeTruthy()
+    expect(decodeServerMessage({ ...message, wallSlots: [-1] })).toBeNull()
+    expect(decodeServerMessage({ ...message, wallSlots: [136] })).toBeNull()
   })
 
   it('rejects a snapshot with only one terminal flag', () => {

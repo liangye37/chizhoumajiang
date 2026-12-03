@@ -3,8 +3,7 @@ import type { LotusController } from './lotusControllers'
 import type { LotusGameState } from './lotusState'
 import type { createLotusTurnOrchestrator } from './lotusTurnOrchestrator'
 import { sortTilesWithJokers } from '../../core/rules/tiles'
-import { DEAD_WALL_TILES, takeLotusTailTile } from './lotusWall'
-import { isSpecialTile } from './lotusRules'
+import { isLotusWallExhausted, takeLotusSlotTailTile } from './lotusWall'
 import type { FollowDealerTracker } from '../../shared/runtime/followDealer'
 import type { GamePlayer, TileType } from '../../core/contracts/types'
 
@@ -24,21 +23,35 @@ interface LotusTileFlowOptions {
     tile: TileType,
     drawAgain: () => Promise<boolean>,
   ) => Promise<boolean | undefined>
-  useGreenDiscard?: (playerIndex: number, tile: TileType) => Promise<boolean>
 }
 
 export function createLotusTileFlow(options: LotusTileFlowOptions) {
+  const markFlipBottomIfTaken = (removed: { stackIndex: number; layer: 0 | 1 } | undefined) => {
+    if (
+      removed
+      && options.state.flipStack.value != null
+      && removed.stackIndex === options.state.flipStack.value
+      && removed.layer === 0
+    ) {
+      options.state.flipBottomTile.value = null
+    }
+  }
   return createTileFlowExecutor({
     ...options,
     sortHand: (hand) => sortTilesWithJokers(hand, options.state.jokerTiles.value),
     getTurnFlow: options.getTurnOrchestrator,
-    minRemainingTiles: DEAD_WALL_TILES,
-    takeTailTile: takeLotusTailTile,
-    discardInterceptor: async (playerIndex, tile) => {
-      if (isSpecialTile(tile, options.state.jokerTiles.value) && !options.state.jokerTiles.value.includes(tile)) {
-        return Boolean(await options.useGreenDiscard?.(playerIndex, tile))
+    isWallExhausted: () => isLotusWallExhausted(options.state.wall.value, options.state.wallSlots.value),
+    takeHeadTile: (wall) => {
+      if (options.state.wallSlots.value.length === wall.length) {
+        markFlipBottomIfTaken(options.state.wallSlots.value.shift())
       }
-      return false
+      return wall.shift() ?? null
     },
+    takeTailTile: (wall, headDrawn) => takeLotusSlotTailTile(
+      wall,
+      options.state.wallSlots.value,
+      headDrawn,
+      markFlipBottomIfTaken,
+    ),
   })
 }

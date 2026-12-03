@@ -1,6 +1,5 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useRemoteGame } from './useRemoteGame'
-import { useBloodFlowRemoteGame } from './useBloodFlowRemoteGame'
 import { useWakuDemoAuth } from '../../../account/wakudemo/useWakuDemoAuth'
 import { createRemoteLobbyController } from './orchestration/remoteLobbyController'
 import { useDisclaimerGate } from './session/useDisclaimerGate'
@@ -28,27 +27,13 @@ export function useWsOnline(options: Options) {
   const remoteGame = useRemoteGame({
     ...options,
     onTableInteraction: event => {
-      if (gameMode.value === 'remote' && selectedRule.value !== 'lotus-blood-flow') options.onTableInteraction?.(event)
+      if (gameMode.value === 'remote') options.onTableInteraction?.(event)
     },
   })
-  const bloodFlowRemoteGame = useBloodFlowRemoteGame({
-    playSound: options.playSound,
-    playSoundAndWait: options.playSoundAndWait,
-    playLlmAudio: options.playLlmAudio,
-    getCharacterId: options.getCharacterId,
-    getThemeName: options.getThemeName,
-    animeFixedTts: options.animeFixedTts,
-    onTableInteraction: event => {
-      if (gameMode.value === 'remote' && selectedRule.value === 'lotus-blood-flow') options.onTableInteraction?.(event)
-    },
-  })
-  const activeRemote = computed(() => (
-    gameMode.value === 'remote' && selectedRule.value === 'lotus-blood-flow'
-      ? bloodFlowRemoteGame : remoteGame
-  ))
+  const activeRemote = computed(() => remoteGame)
   const phase = computed(() => activeRemote.value.phase.value)
   // ── 联机模式状态（远程房间 / WS 连接）──
-  // 血流联机房间走自己的会话：以下代理在联机槽切换时读取/写入对应模块的真实 ref。
+  // 联机房间走自己的会话：以下代理在联机槽切换时读取/写入对应模块的真实 ref。
   const proxyRef = <T,>(name: 'sessionStatus' | 'sessionError' | 'roomId' | 'mySeat' | 'nickname'
     | 'playerId' | 'isCreator' | 'roomSeats' | 'reservedSeats' | 'roomTimeLimit'
     | 'storedSession'
@@ -80,20 +65,14 @@ export function useWsOnline(options: Options) {
   const waitingNextRound = computed(() => activeRemote.value.waitingNextRound.value)
   const toggleAutoPlay = () => activeRemote.value.toggleAutoPlay()
   const configureTableTheme = (theme: TableThemeName) => activeRemote.value.configureTableTheme(theme)
-  // 动作委托：调用瞬间路由到当前联机槽（经典或血流）。
+  // 动作委托：调用瞬间路由到当前联机槽。
   const remoteActions = {
     createRoom: (mode: MatchType, capacity: number, rulesetId?: RuleVariant, llmEnabled?: boolean) =>
       activeRemote.value.remoteActions.createRoom(mode, capacity, rulesetId, llmEnabled),
     joinRoom: async (code: string) => {
-      // 联机槽按目标房间玩法路由：血流房间必须走血流模块（先查房间元数据再入房）。
       const info = await getRoom(code).catch(() => null)
-      if (info?.rulesetId === 'lotus-classic' || info?.rulesetId === 'lotus-legacy' || info?.rulesetId === 'lotus-blood-flow') {
-        // 必须在切槽前取昵称：切槽后读的是血流模块自己的（尚未填写的）空值。
-        const carriedNickname = nickname.value
-        const carriedPlayerId = playerId.value
-        selectedRule.value = info.rulesetId
-        if (carriedNickname) activeRemote.value.nickname.value = carriedNickname
-        if (carriedPlayerId) activeRemote.value.playerId.value = carriedPlayerId
+      if (info?.rulesetId === 'lotus-legacy') {
+        selectedRule.value = 'congyang'
       }
       await activeRemote.value.remoteActions.joinRoom(code)
     },

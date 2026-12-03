@@ -76,7 +76,7 @@ export interface SettlementSyncRequest {
 }
 
 export type ServerRequest =
-  | { kind: 'turn_request'; authorityEpoch?: string; round?: number; requestId?: string; requestSeq?: number; targetSeat?: number; ctx: { hand: TileType[]; melds: ServerMeldDto[]; exposedMelds: number; kongBloom: boolean; skipDraw: boolean; afterKong: boolean; jokers?: TileType[]; canHu?: boolean; canWindKong?: boolean } }
+  | { kind: 'turn_request'; authorityEpoch?: string; round?: number; requestId?: string; requestSeq?: number; targetSeat?: number; ctx: { hand: TileType[]; melds: ServerMeldDto[]; exposedMelds: number; kongBloom: boolean; skipDraw: boolean; afterKong: boolean; jokers?: TileType[]; canHu?: boolean; canWindKong?: boolean; canGreenDraw?: boolean; canPaofeng?: boolean; canRollDice?: boolean; canStraightKong?: boolean } }
   | { kind: 'claim_request'; authorityEpoch?: string; round?: number; requestId?: string; requestSeq?: number; targetSeat?: number; ctx: { hand: TileType[]; canPeng?: boolean; canHu?: boolean; canGang: boolean; chiOptions?: Array<{ tiles: TileType[]; kind: 'sequence' | 'wind' | 'dragon' }>; tile: TileType; from: number } }
   | { kind: 'rob_kong_request'; authorityEpoch?: string; round?: number; requestId?: string; requestSeq?: number; targetSeat?: number; ctx: { tile: TileType; from: number; hand: TileType[]; exposedMelds: number } }
 

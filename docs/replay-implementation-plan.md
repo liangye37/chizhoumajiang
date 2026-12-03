@@ -12,7 +12,7 @@
 | 项 | 决策 |
 |---|---|
 | 覆盖范围 | **只做单机（本地）对局**；联机（WS / P2P）不记录 |
-| 玩法范围 | **三个玩法全做**：莲花广麻（`lotus-classic`）、莲花麻将（`lotus-legacy`）、莲花麻将·血流（`lotus-blood-flow`） |
+| 玩法范围 | **当前在役玩法全做**：莲花广麻（`lotus-classic`）、莲花麻将（`lotus-legacy`） |
 | 回放画面 | **复用现有 3D 牌桌 `MahjongTable3D`** 只读回放（不新做 2D 牌谱视图） |
 | 列表粒度 | **一行 = 一整场**；进入后按局切换 |
 | 「场次」口径 | `matchName`：东风场 / 半庄场 |
@@ -39,45 +39,9 @@
 
 ### 2.2 牌山不需要真实牌序
 
-`tableTilePresenter` 第 516 行注明牌山"背朝上"，渲染只用 `wall.length + wallHeadDrawn + wallBreakIndex + flipStack`，**牌的身份不可见**。血流单机已经用这个事实：`useBloodFlowGame.ts` 第 289 行 `state.wall.value = Array(next.wallCount).fill('east')`（注释：*Only public count placeholders reach the renderer; the actual wall stays in worker*）。
+`tableTilePresenter` 第 516 行注明牌山"背朝上"，渲染只用 `wall.length + wallHeadDrawn + wallBreakIndex + flipStack`，**牌的身份不可见**。本地渲染层因此只接收公开的剩余张数占位符，真实牌序始终留在引擎内。
 
 ⇒ **录制只存"剩余张数 + 牌头累计摸走数"，不存 136 张牌序**，存储量大幅下降。
-
-### 2.3 血流回放需要一个"本地专用旁观视角"
-
-血流单机把权威引擎放在 Web Worker（`workerClient.ts` / `engineWorker.ts`），页面只拿到 `BloodFlowSeatView`；`seatView.ts` 第 6 行明确"对手暗牌不外泄"：
-
-```ts
-hand: seat === s || engine.result ? [...p.hand] : [], concealedTileCount: p.hand.length
-```
-
-要让血流回放也能四家明牌，需新增**本地专用**的旁观投影（不介入任何网络路径）：
-
-| 文件 | 改动 |
-|---|---|
-| `bloodFlow/seatView.ts` | `bloodFlowSeatView(engine, seat, { revealAll?, includeDiscards? })`：`revealAll` 打开四家明牌、`includeDiscards` 附上本局累计弃牌流水。默认调用（联机下发）输出**逐字段不变** |
-| `bloodFlow/engineWorker.ts` | 请求新增可选 `replay?: boolean`：为 true 时回复里附带一份旁观视角（`{ ...view, replay: spectator }`） |
-| `bloodFlow/useBloodFlowGame.ts` | 录制开启时给所有 worker 请求带 `replay: true`，并在 `apply()` 里折成回放事件 |
-
-**该视图永不上网**：不进 `BloodFlowPacket`、不走 `isSeatView()` 校验（`network/protocol.ts`），联机协议与校验路径零影响。
-
-> **与初版方案的差异（实施后修正）**：初版设计成"录制器每步再发一个 `{kind:'spectator'}` 请求"。
-> e2e 证明这条链会丢数据 —— 每一局结束的瞬间下一局会重开 worker，在途的旁观请求被中断，导致整局结算丢失。
-> 最终改为**旁观视角与座位视角在同一次回复里送达**（同一个 `await`），并且录制挂在 `apply()` 这个
-> "所有视角更新的唯一汇聚点"上（`request()`、机器人直连 worker、远端桥三条路径都经过它）。
-
-若不加该接口，血流回放只能是"他家暗牌"，与全知视角需求冲突。
-
-### 2.4 血流的步骤流现成可用
-
-`bloodFlow/engine.ts` 已内建事件账本：
-
-- `actions: TableActionEvent[]`（第 52 行，鸣牌 / 胡牌动作，`push` 于第 146 行）
-- `discardActions`（弃牌，`lastDiscardAction` 即其末条）
-- `public.batches: WinBatch[]`（含番型明细、倍数、逐家收支、来源事件）
-- `ledger` / `roundResult.ledger`（杠流水与局末结算）
-
-⇒ 血流步进 = `(discardActions 新增 | actions 新增 | batches 新增 | 局末结算)` 各取一份旁观快照。
 
 ---
 
@@ -99,7 +63,7 @@ rounds   (keyPath: id, index: matchId) ← 一局一条，局末即时落库
 interface ReplayMatch {
   id: string                    // uuid
   schemaVersion: 1
-  rulesetId: RuleVariant        // 'lotus-classic' | 'lotus-legacy' | 'lotus-blood-flow'
+  rulesetId: RuleVariant        // 'lotus-classic' | 'lotus-legacy'
   rulesetName: string           // 落库时快照文案（防后续改名）：「莲花广麻」…
   matchType: MatchType          // 'east' | 'hanchan'
   matchName: string             // 「东风场」|「半庄场」
@@ -229,12 +193,6 @@ project(round: ReplayRound, k: number): ReplayFrame
 
 录制器注入方式：`useGame({ recorder? })` / `useLotusGame({ recorder? })`，**不传时零行为变化**（现有 137 个测试文件不受影响）。
 
-### 4.2 录制点（血流）
-
-- 步进触发：`discardActions` 新增 / `actions` 新增 / `batches` 新增 / `roundResult` 到达。
-- 每步取一份**旁观快照**（见 §2.3）；血流不接入共享摸打层。
-- 局末局 `final` 取 `roundResult.ledger` 全量亮牌。
-
 ### 4.3 写入策略
 
 - **局末落库**：一局一次 `rounds.put()`（结构化克隆，异步不阻塞牌桌）。
@@ -308,7 +266,7 @@ presenter 会对"新出现的记录"播放落牌补间：相邻步是平滑落�
 
 | 字段 | 来源 |
 |---|---|
-| 玩法 | `rulesetName`（莲花广麻 / 莲花麻将 / 莲花麻将·血流） |
+| 玩法 | `rulesetName`（莲花广麻 / 莲花麻将） |
 | 场次 | `matchName`（东风场 / 半庄场） |
 | 对局日期 | `startedAt`：今天显示 `时:分`，本年内 `月-日 时:分`，跨年带年份 |
 | 位次 | `myRank`（1~4 位，配色）+ 净胜分 `myScore`；`aborted` 显示「—」并标「未完成」 |
@@ -324,7 +282,6 @@ presenter 会对"新出现的记录"播放落牌补间：相邻步是平滑落�
 
 - `src/game/replay/types.ts` — `ReplayMatch` / `ReplayRound` / `ReplayStep` / `ReplayFrame`
 - `src/game/replay/recorder.ts` — 录制器（广麻 / 莲花麻将）
-- `src/game/replay/bloodFlowRecorder.ts` — 血流录制器
 - `src/game/replay/projection.ts` — `project()` 折叠 + `ReplayFrame → TableProps` 映射
 - `src/game/replay/storage.ts` + `src/game/replay/idb.ts` — 存储接口 + IndexedDB 适配（薄）
 - `src/game/replay/useReplayRecorder.ts` — App 层装配（watch phase / result / matchFinished / returnToLobby）
@@ -332,23 +289,20 @@ presenter 会对"新出现的记录"播放落牌补间：相邻步是平滑落�
 - `src/game/replay/format.ts` — 日期、位次、巡目、玩法/场次文案
 - `src/components/replay/ReplayListView.vue`、`ReplayViewer.vue`、`ReplayTimeline.vue`、`ReplayEventLog.vue`、`ReplayInfoBoard.vue`
 - 单测：`format.test.ts`、`storage.test.ts`、`recorder.test.ts`（含 10 种动作映射与场次语义）、
-  `recorder.sim.test.ts`（广麻整场）、`lotusRecorder.sim.test.ts`（莲花整场）、`bloodFlowRecorder.test.ts`（血流）
+  `recorder.sim.test.ts`（广麻整场）、`lotusRecorder.sim.test.ts`（莲花整场）
 - e2e：`tests/e2e/replay.spec.ts` + `tests/e2e/fixtures/replay.{html,ts}`（真实引擎打完整场 → IndexedDB → 真实 App 回放）
 
 **修改**
 
 - `src/game/core/local/useGame.ts` — 可选 `recorder` + 包装 `drawFor` / `discardTile` / `showTableAction` + 同步 watcher
 - `src/game/variants/lotus/lotusGame.ts` — 同上，并多记录翻精指示牌 / 精牌 / 替身 / 断点 / 两次骰子
-- `src/game/variants/lotus/bloodFlow/seatView.ts` — `revealAll` / `includeDiscards`（仅本地旁观用）
-- `src/game/variants/lotus/bloodFlow/engineWorker.ts` — 请求可选 `replay`：回复附带旁观视角
-- `src/game/variants/lotus/bloodFlow/useBloodFlowGame.ts` — 录制挂在 `apply()` 汇聚点
-- `src/App.vue` — 装配录制器（三个单机引擎）/ 列表 / 回放视图 / 收尾时机
+- `src/App.vue` — 装配录制器（两个单机引擎）/ 列表 / 回放视图 / 收尾时机
 - `src/components/lobby/LobbyView.vue` — 大厅「对局回放 →」入口
 - `src/components/replay/*` 内的样式为组件内 scoped，未改 `src/style.css`
 
 **不改动**
 
-`MahjongTable3D.vue` 与 `table/three/*`、共享摸打层（`shared/runtime/*`）、规则层、联机协议与校验（`online/*`、`bloodFlow/network/*`）。
+`MahjongTable3D.vue` 与 `table/three/*`、共享摸打层（`shared/runtime/*`）、规则层、联机协议与校验（`online/*`）。
 
 ### 7.1 分支同步注意
 
@@ -365,7 +319,6 @@ presenter 会对"新出现的记录"播放落牌补间：相邻步是平滑落�
 | 纯逻辑单测 | 事件构建（含 10 种 `TableActionType` 映射）、`project()` 抽样任意步、保留淘汰、日期/位次/巡目格式化 |
 | **整场集成断言（最关键）** | 仿 `useGame.sim.test.ts` 自动打完东风场；断言「最后一步折叠出的四家手牌 / 牌河 / 分数」与引擎结算时的真实值**完全一致** —— 直接证明录制无遗漏 |
 | 莲花麻将 | 仿 `lotusGame.sim.test.ts` 跑一场，覆盖翻精 / 吃 / 乱风杠 |
-| 血流 | node 内跑一局（复用 `bloodFlow/simulation.ts` / `engine.test.ts` 套路），断言旁观快照流与引擎终态一致 |
 | e2e（Playwright） | 大厅 → 打完一局 → 列表出现一行 → 点「查看」→ 3D 牌桌渲染出四家明牌 → 播放至末步 |
 
 vitest 为 node 环境且无 `fake-indexeddb`：**纯逻辑独立成模块全量覆盖，IDB 适配层做薄（只做 open / CRUD 转发）不引入新依赖**。
@@ -375,7 +328,7 @@ vitest 为 node 环境且无 `fake-indexeddb`：**纯逻辑独立成模块全量
 ## 9. 分期（全部完成）
 
 - **M1（已完成）**：录制 + IDB + 大厅入口 / 列表 + 3D 回放壳 + 控制条（单步 / 播放 / 局切换）+ 和了与荒庄帧 —— 覆盖 **莲花广麻 + 莲花麻将**
-- **M2（已完成）**：**血流**（worker 旁观视角 + 一局多胡步进）+ 牌谱事件侧栏（摸/打/鸣牌/和牌分层、巡目分隔）+ 跳鸣牌节点（侧栏按钮 + `Shift + ←/→`）+ 视角开关（**主题不提供切换**）
+- **M2（已完成）**：牌谱事件侧栏（摸/打/鸣牌/和牌分层、巡目分隔）+ 跳鸣牌节点（侧栏按钮 + `Shift + ←/→`）+ 视角开关（**主题不提供切换**）
 - **M3（已完成）**：删除 / 清空 / 保留策略 UI（10 / 30 / 50 场，本机偏好，超出自动淘汰最旧）+ 导出 JSON 牌谱（真下载，文件名为 `replay-<玩法>-<时间>-<场次短 id>.json`）
   - 「从结算页直接查看本局回放」**未做**：与已确认的「只在大厅加入口」决策冲突，需要改决策再开。
 
@@ -395,7 +348,6 @@ vitest 为 node 环境且无 `fake-indexeddb`：**纯逻辑独立成模块全量
 | 包装时序错误（必须在 orchestrator / kong executor / playerActions 创建之前） | 整场模拟单测断言 steps 完整性与终态一致 |
 | 点炮胡亮牌：赢家手牌不含点炮牌 | `projection` 在 `final` 帧按 `winTile` + `winPresentation` 补齐，专测 |
 | 边角动作（花牌杠 / 乱风杠 / 抢杠 / 四红 / 荒庄） | `showTableAction` 统一覆盖；每种 `TableActionType` 均有映射用例 |
-| 血流旁观视角需动 worker（共享引擎路径） | 仅本地录制开启时使用；视图不上网、不走 `isSeatView` 校验；回归全量血流测试 |
 | 跳步时 3D 落牌补间观感 | 先按现状验收；必要时加 `staticReplay` 抑制补间（1~3 行） |
 | 每步触发整桌 rebuild 的性能 | 与实时对局「每次出牌都 rebuild」同量级；4 倍速上限 200ms/步，注意观测 |
 | vibehub 不会自动获得入口与装配 | 装配收敛成 1 行，vibehub 手动补同款 |
@@ -411,7 +363,7 @@ vitest 为 node 环境且无 `fake-indexeddb`：**纯逻辑独立成模块全量
 4. 「按当时所见」开关生效（他家暗牌）。
 5. **回放界面没有主题切换入口**，画面始终按记录时的主题渲染（顶栏只有只读主题名）。
 6. **控制条没有进度条**，也不能拖动或点击定位；上一步 / 下一步 / 播放 / 局切换均可正常使用。
-7. 三个玩法（含血流）均可回放。
+7. 两个在役玩法（莲花广麻 / 莲花麻将）均可回放。
 8. 中途退出的场次标「未完成」，已打完的局仍可查看。
 9. 刷新页面、重启浏览器后回放仍在；全程无任何服务端请求。
 10. `pnpm test` 全绿；`pnpm typecheck` 通过。
@@ -420,7 +372,7 @@ vitest 为 node 环境且无 `fake-indexeddb`：**纯逻辑独立成模块全量
 
 | 项 | 结果 |
 |---|---|
-| 单测 | 回放相关 **50 项**全绿（格式/存储/偏好/导出/播放状态机/录制器 15 项含 10 种动作映射/广麻整场/莲花整场/血流 3 项） |
+| 单测 | 回放相关 **50 项**全绿（格式/存储/偏好/导出/播放状态机/录制器 15 项含 10 种动作映射/广麻整场/莲花整场） |
 | 全量回归 | `pnpm test` **146 文件 / 1492 项通过**，`pnpm typecheck` 通过 |
 | 端到端 | `tests/e2e/replay.spec.ts`：三种玩法各打完整场东风场 → 落库 → 真实 App 列表 → 3D 回放（单步/末步/牌谱跳转/跳鸣牌节点/切局/视角开关/按记录主题渲染）→ 列表导出 JSON（真下载，校验文件名与内容）→ 保留策略切换 |
 | vibehub | 同步后同款 typecheck / 全量测试 / 回放 e2e 在 vibehub worktree 全部通过（见 §7.1） |
@@ -431,9 +383,9 @@ vitest 为 node 环境且无 `fake-indexeddb`：**纯逻辑独立成模块全量
 1. **落库 DataCloneError**：`state.result` 是 Vue 响应式代理，直接塞进 IndexedDB 会被结构化克隆拒绝；
    存储层又按设计"静默降级"，于是表现为"列表永远为空"。修复：录制器显式取字段转纯对象；
    并加**结构性克隆守卫单测**（`firstUncloneable()` 直接报出坏字段路径，例如 `$.final.details[0]`）。
-2. **结算帧被 `roundStart` 吞掉**：血流的旁观视角采样若"首份快照即结算态"，早退分支会跳过收尾；
-   修复：收尾独立成 `recordBloodFlowSettle()`，按 `roundId` 幂等。
-3. **绕过 `request()` 的路径漏事件**：`actBot()` 直连 worker 拿视角并调用 `apply()`，
+2. **结算帧被 `roundStart` 吞掉**：旁观视角采样若"首份快照即结算态"，早退分支会跳过收尾；
+   修复：收尾独立成独立的结算收尾函数，按 `roundId` 幂等。
+3. **绕过 `request()` 的路径漏事件**：直连 worker 拿视角并调用 `apply()` 的路径，
    既没有旁观视角也没有收尾 ⇒ 奇数局结算整段丢失（计数在 2/4 之间抖动）。
    修复：录制统一挂在 `apply()`（本地所有视角更新的唯一汇聚点）。
 4. **底栏按钮点不动**：回放视图误用实时牌桌的 `.user-area`（`z-index:15` 覆盖底部中央），
@@ -465,7 +417,6 @@ vitest 为 node 环境且无 `fake-indexeddb`：**纯逻辑独立成模块全量
 | 项 | 做法 |
 |---|---|
 | 牌谱来源 | 房主权威引擎（vibehub P2P 的房主本来就用真实本地引擎做权威） |
-| 血流特殊点 | 血流房主的权威引擎在 `BloodFlowAuthority`（worker）里，座位视角只有本家手牌 ⇒ 全知牌谱走新增的 `authority.spectatorView()`（`backend.spectator()`：四家明牌 + 累计弃牌流水，**本地专用、绝不进下发报文**） |
 | 传输 | 自建「清单 + 切片 + 回执补发」中继（`src/game/replay/transfer.ts` + `remoteRelay.ts`）：每片 base64 ≤ 2400 字符（远小于传输层 4000 字节自动分片上限）、gzip + SHA-256 校验；任一片丢失由收方回执只补缺失片；**清单本身丢了**也能靠场次记录比对"应有几局 vs 本地已有"主动补拉 |
 | 收方视角 | 牌谱由房主生成 ⇒ 客机落库时按自己座位重写 `humanSeat`，并从 `finalStandings` 重算自己的位次/净胜分 |
 | 零行为变化 | 未注入 `replayStorage` 时不创建任何录制器/中继/定时器 |
@@ -474,22 +425,21 @@ vitest 为 node 环境且无 `fake-indexeddb`：**纯逻辑独立成模块全量
 
 这四个都**无法用本地 mock 复现**（`mockVibeHub` 进程内投递、无大小上限），只能上线跑出来：
 
-1. **房主的旁观采样挂在报文处理上会漏采** ⇒ 血流牌谱每局 `steps=0`（只有结算帧）。房主自身的视图应用不走 `present()` 的那个分支；改为由房间已有的 450ms 定时器驱动采样，并在结算帧**当场收尾本局**（否则场末最后一局可能还没落库就被读取）。
-2. **同一个录制器被两条路径驱动** ⇒ 我给房间的本地客户端也传了 `recorder`，它用自己的状态再 `roundStart` 一次，把"有事件流的那份"按同一 id **覆盖成"只有结算帧的那份"**（实测：steps 全 0、final 齐全、四家明牌）。血流的录制**只由旁观视角单一路径驱动**。
+1. **房主的旁观采样挂在报文处理上会漏采** ⇒ 牌谱每局 `steps=0`（只有结算帧）。房主自身的视图应用不走 `present()` 的那个分支；改为由房间已有的 450ms 定时器驱动采样，并在结算帧**当场收尾本局**（否则场末最后一局可能还没落库就被读取）。
+2. **同一个录制器被两条路径驱动** ⇒ 我给房间的本地客户端也传了 `recorder`，它用自己的状态再 `roundStart` 一次，把"有事件流的那份"按同一 id **覆盖成"只有结算帧的那份"**（实测：steps 全 0、final 齐全、四家明牌）。录制**只由旁观视角单一路径驱动**。
 3. **房主中继是惰性创建** ⇒ sink 里的 `replayHostRelay?.broadcastRound()` 永远命中 `null`，**根本没广播**（客机本地一条牌谱都没有；第一轮误判成"客机拿到了牌谱"，其实那是客机自己的自录）。经典（莲花广麻/莲花麻将）联机路径有同一个 bug，一并修掉：中继在 sink 内惰性建。
 4. **经典场次收尾挂错了数据流**（第二轮，加经典场断言后跑出来）：房主自视快照走 `snapshotReconciler.apply()`，**不经过 `handleMessage`**，所以挂在 `handleMessage` 上的收尾永远等不到 `matchFinished` ⇒ 取证里"两侧各 4~5 局、steps 齐全且一致、结算帧四家明牌，但 `matches: []`"（只有局、没有场）。改为挂在 `onLocalSnapshot` 上。
-   同一轮还修掉一个**既有验收用例缺陷**：血流放行到 P2P 后，规则列表里出现两个「莲花麻将」开头的条目，`Phase 11V` 用的 `/^莲花麻将/` 严格定位器同时命中两个而直接失败（与回放无关，但挡住了整条经典场验收）。
 
 ### 12.3 线上验收结果（AGENTS.md 要求的门禁）
 
-`vibehubcli` 部署后用 `tmp/online_test` 两个真实账号跑 `tests/e2e/online-two-accounts-two-east-matches.spec.ts` 的血流两场（2 真人 + 2 普通机器人 / 2 真人 + 2 大模型机器人），spec 内新增断言并取证到 `tmp/bf-online-evidence/*.json`：
+`vibehubcli` 部署后用 `tmp/online_test` 两个真实账号跑 `tests/e2e/online-two-accounts-two-east-matches.spec.ts`，spec 内新增断言并取证到 `tmp/online-evidence/*.json`：
 
-- 两场**全部通过**（`2 passed`，约 12 分钟）；每场赛后读取**两名玩家各自浏览器**的本地回放库；
+- 联机场**全部通过**；每场赛后读取**两名玩家各自浏览器**的本地回放库；
 - 两边的记录都是 `gameMode=remote`、`roundCount=4`（东风场四局）、每局 `hasFinal=true`、**每局 `steps` 与房主完全一致**（如 199/185/192/208）；
 - 每局结算帧 `revealedHands` 四家均非空 ⇒ 客机拿到的确实是**全知**牌谱，而不是只有自己的牌；
 - `humanSeat` 分别为 0 / 1、`myRank` 各按自己计算（如房主 2 位、客机 4 位）⇒ 座位与位次口径正确。
 
-第二轮（2026-09-16）把同一套断言挂到**经典场**（`Phase 11V 线上两账号完成莲花麻将完整东风场`）并重跑：经典场 + 血流普通机器人场 **`2 passed`（约 11 分钟）**。经典场取证同上：两侧各 5 局、逐局 steps 一致、结算帧四家明牌、座位 0/1、位次 3/4。这轮跑出来的两个缺陷见 §12.2 第 4 条。
+第二轮（2026-09-16）把同一套断言挂到**经典场**（`Phase 11V 线上两账号完成莲花麻将完整东风场`）并重跑：经典场取证同上：两侧各 5 局、逐局 steps 一致、结算帧四家明牌、座位 0/1、位次 3/4。这轮跑出来的缺陷见 §12.2 第 4 条。
 
 第三轮（2026-09-16）新增**补局场景**（`线上回放：客机中途丢失本地牌谱后，场末仍能自动补齐为完整全知牌谱`）：
 开局后清空客机本地回放库（模拟"中途重进/换设备，此前那些局本机根本没有"），打到终局断言它自动补齐。
@@ -511,22 +461,10 @@ vitest 为 node 环境且无 `fake-indexeddb`：**纯逻辑独立成模块全量
 
 测试：`remoteRelay.holders.test.ts` **9/9**（房主清库后由他人补齐、**房主本地不全时自己复核后由持有者补回**、同一请求只补一份的两场景、场次记录可补、无人持有按上限放弃、错峰哈希、登记簿抑制与过期）；回放套件**连跑 20 轮 0 失败**；两侧全量 1519 / 1667 项通过。
 
-### 12.6 血流回放的「盖楼」（2026-09-16 第四轮）
-
-用户反馈：血流一局多次胡牌，回放里**看不出谁胡了哪些牌**（实时牌桌本来有牌堆，回放没有）。
-做法：**按"胡"的步骤累积牌堆，画到 3D 牌桌上**，复用实时那套摆放函数。
-
-| 点 | 做法 |
-|---|---|
-| 数据 | 回放手里没有引擎的完整 `WinBatch`（番型/赔付在当时的快照里）⇒ 用结构子集 `WinPileBatch { batchId?, source{id,tile,seat,kind}, winners[]{id,winner,ordinal?} }`；实时真 `WinBatch` 是它的超集，两边共用一条渲染路径 |
-| 投影 | `projection.ts` 里每个 `t === 'win'` 的步骤折成一楼（自摸 ⇒ `kind: 'draw'` 源牌是赢家自己；点炮 ⇒ `kind: 'discard'` 源牌来自放炮者），**随帧累积** ⇒ 回放推进时逐楼出现，跳到局末看到全部 |
-| 可断言性 | 牌桌 canvas 暴露 `data-blood-flow-piles`（已盖楼层数）与既有的 `data-blood-flow-effects` |
-| 测试 | 新增 `projection.bloodFlow.test.ts` **3/3**（累积与源牌/胡牌者、能被牌堆函数直接消费、非血流玩法不产生牌堆）；`bloodFlowWinPile.test.ts` 既有 64 项保持绿；本地回放 e2e 追加断言（局末楼层 > 0、`Home` 回开局归 0）⇒ 证明是**逐楼累积**而不是一次性显示 |
-
 ### 12.5 边界与未覆盖
 
-- **经典（莲花麻将）联机回放也已线上验收通过**：断言抽成共用 helper `expectOnlineReplayPaipu({ pages, testInfo, label, rulesetPattern })`，经典场、血流两场与补局场景共用。经典场取证：两侧各 5 局、**逐局 steps 完全一致**（108/110/32/113…）、结算帧四家明牌、`humanSeat` 0/1 且位次各按自己（3 位 / 4 位）。
-  验收账号长期复用、本地库会累积历次牌谱 ⇒ helper 按 `startedAt` 取**最新一场**，玩法选择用精确正则（经典场用 `莲花麻将(?!·)`，因为 `莲花麻将` 也会命中 `莲花麻将·血流`）。
+- **经典（莲花麻将）联机回放也已线上验收通过**：断言抽成共用 helper `expectOnlineReplayPaipu({ pages, testInfo, label, rulesetPattern })`，经典场与补局场景共用。经典场取证：两侧各 5 局、**逐局 steps 完全一致**（108/110/32/113…）、结算帧四家明牌、`humanSeat` 0/1 且位次各按自己（3 位 / 4 位）。
+  验收账号长期复用、本地库会累积历次牌谱 ⇒ helper 按 `startedAt` 取**最新一场**，玩法选择用精确正则（经典场用 `莲花麻将(?!·)`，避免误命中带后缀的玩法名）。
 - **「非房主持有者补局」已线上验收**（2026-09-16 第三轮第二条场景）：`线上回放补局：房主本地牌谱丢失后，由客机（非房主持有者）补回缺局` —— 开局后清空**房主**的本地回放库，此前的局只剩客机手上有，场末房主仍拿回完整一场（取证 `replay-holder-serve-*.json`：7 局、逐局 steps 非零、结算帧四家明牌，且与客机侧完全一致）⇒ 缺局确实由**非房主**补发。
   （原计划用"三真人 + 清房主库"验证同一件事，但 `tmp/online_test` 的第 3 个账号 OAuth 在限定会话内始终未完成、无法登录，遂改用两账号的上述造法，判据等价且更省。）
 - **master 的 WS 联机**（服务端权威，客户端只有"所见"信息）本次未动，要做全知需后端提供牌谱接口。

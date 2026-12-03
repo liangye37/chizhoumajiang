@@ -5,6 +5,7 @@ import { createRemoteGameState } from '../state/remoteGameState'
 import { createRequestCoordinator } from './requestCoordinator'
 import { createPlayerSelectors } from '../../core/selectors/playerSelectors'
 import type { GamePlayer, TileType } from '../../core/contracts/types'
+import { LOTUS_RULESET } from '../../variants/lotus/lotusRules'
 
 function player(seat: number, hand: TileType[] = []): GamePlayer {
   return {
@@ -58,5 +59,31 @@ describe('本家胡牌判定（经典广麻）', () => {
     expect(state.userDrewThisTurn.value).toBe(true)
     expect(state.players[0].hand).toEqual(winningHand)
     expect(userCanHu.value).toBe(true)
+  })
+
+  it('池州麻将（congyang）听任意时保留红中候选并将 any 标为 true', () => {
+    const state = createRemoteGameState({ autoPlay: false })
+    state.phase.value = 'discard'
+    state.currentPlayer.value = 0
+    // 4 组面子 + 1 张钻牌（m2）单吊 → 听全部 34 种牌（含红中）
+    state.players.push(
+      player(0, ['m1', 'm2', 'm3', 'p4', 'p5', 'p6', 's7', 's8', 's9', 'east', 'east', 'east', 'm2']),
+      player(1, []), player(2, []), player(3, []),
+    )
+    const user = computed(() => state.players[0])
+    const isUserTurn = computed(() => state.currentPlayer.value === 0 && state.phase.value === 'discard')
+    const { userCurrentWaits } = createPlayerSelectors({
+      players: state.players,
+      user,
+      phase: state.phase,
+      isUserTurn,
+      userDrewThisTurn: state.userDrewThisTurn,
+      selectedIndex: state.selectedIndex,
+      getRuleset: () => LOTUS_RULESET,
+      getJokers: () => ['m2'],
+      getWildcards: () => ['red'],
+    })
+    expect(userCurrentWaits.value?.tiles.some((item) => item.tile === 'red')).toBe(true)
+    expect(userCurrentWaits.value?.any).toBe(true)
   })
 })

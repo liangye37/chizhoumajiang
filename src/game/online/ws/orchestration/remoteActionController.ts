@@ -4,13 +4,17 @@ import type { GamePlayer, TileType } from '../../../core/contracts/types'
 import type { RemoteGameState } from '../state/remoteGameState'
 
 type ActionState = Pick<RemoteGameState,
-  'selectedIndex' | 'actionPrompt' | 'autoPlay' | 'rulesetId' | 'jokerTiles' | 'turnCanHu' | 'turnCanWindKong'
+  'selectedIndex' | 'actionPrompt' | 'autoPlay' | 'rulesetId' | 'jokerTiles' | 'wildcardTiles' | 'turnCanHu' | 'turnCanWindKong' | 'turnCanGreenDraw' | 'turnCanPaofeng' | 'turnCanRollDice' | 'turnCanStraightKong'
 >
 export type RemotePlayerActionMessage =
   | { type: 'discard'; handIndex: number }
   | { type: 'pass' }
   | { type: 'claim'; action: 'peng' | 'gang' | 'chi'; optionIndex?: number }
   | { type: 'gang'; kind: 'added' | 'concealed' | 'wind'; tile?: TileType }
+  | { type: 'green_draw' }
+  | { type: 'paofeng' }
+  | { type: 'roll_dice' }
+  | { type: 'straight_kong' }
   | { type: 'hu' }
 
 export interface RemoteActionControllerOptions {
@@ -53,9 +57,13 @@ export function createRemoteActionController({
     if (!user || !isUserTurn() || index < 0 || index >= user.hand.length) return
     clearCountdown()
     clearUserSelection()
-    // 本家回合已结束：立刻清掉回合内能力，避免快照到达前「胡/风杠」按钮残留可点。
+    // 本家回合已结束：立刻清掉回合内能力，避免快照到达前「胡/风杠/跑风/掷色子/直杠」按钮残留可点。
     state.turnCanHu.value = false
     state.turnCanWindKong.value = false
+    state.turnCanGreenDraw.value = false
+    state.turnCanPaofeng.value = false
+    state.turnCanRollDice.value = false
+    state.turnCanStraightKong.value = false
     send({ type: 'discard', handIndex: index })
   }
 
@@ -64,10 +72,10 @@ export function createRemoteActionController({
     const hand = user?.hand ?? []
     if (!user || !hand.length) return -1
     const meldCount = structuralMeldCount(user)
-    // 癞子/精牌集合：莲花广麻固定白板癞子；莲花麻将取翻精集合（白板始终可替代，一并保护）。
-    const jokerSet = new Set<TileType>(['white', ...state.jokerTiles.value])
-    const waitsFor = (after: TileType[]) => (state.rulesetId.value === 'lotus-legacy'
-      ? lotusWaitingTiles(after, meldCount, state.jokerTiles.value).length
+    const isCongyang = state.rulesetId.value === 'lotus-legacy' || state.rulesetId.value === 'congyang'
+    const jokerSet = new Set<TileType>(isCongyang ? state.jokerTiles.value : ['white', ...state.jokerTiles.value])
+    const waitsFor = (after: TileType[]) => (isCongyang
+      ? lotusWaitingTiles(after, meldCount, state.jokerTiles.value, state.wildcardTiles.value).length
       : waitingTiles(after, meldCount).length)
     let bestIndex = hand.length - 1
     let bestScore = -1
@@ -79,7 +87,7 @@ export function createRemoteActionController({
       const afterDiscard = hand.filter((_, candidate) => candidate !== index)
       const waits = waitsFor(afterDiscard)
       const keepsTenpai = waits > 0
-      // 托管出牌策略：不拆听（保持听牌）优先，其次不打癞子/精牌，最后听口更多。
+      // 托管出牌策略：不拆听（保持听牌）优先，其次不打癞子/钻牌，最后听口更多。
       const score = (keepsTenpai ? 8 : 0) + (jokerSet.has(tile) ? 0 : 4) + Math.min(waits, 3)
       if (score > bestScore) {
         bestScore = score
@@ -129,9 +137,11 @@ export function createRemoteActionController({
   function userGang(tile = getUserKongs()[0]) {
     const user = getUser()
     if (!tile || !user || !isUserTurn()) return
+    const isCongyang = state.rulesetId.value === 'lotus-legacy' || state.rulesetId.value === 'congyang'
+    const hasPengMeld = user.melds.some((meld) => meld.type === 'peng' && meld.tile === tile)
+    if (isCongyang && hasPengMeld) return
     clearCountdown()
     playSound('click.mp3', 0.65)
-    const hasPengMeld = user.melds.some((meld) => meld.type === 'peng' && meld.tile === tile)
     send({ type: 'gang', kind: hasPengMeld ? 'added' : 'concealed', tile })
   }
 
@@ -139,6 +149,40 @@ export function createRemoteActionController({
     clearCountdown()
     playSound('click.mp3', 0.65)
     send({ type: 'gang', kind: 'wind' })
+  }
+
+  function userGreenDraw() {
+    if (!isUserTurn()) return
+    clearCountdown()
+    playSound('click.mp3', 0.65)
+    state.turnCanGreenDraw.value = false
+    send({ type: 'green_draw' })
+  }
+
+  function userPaofeng() {
+    if (!isUserTurn()) return
+    clearCountdown()
+    playSound('click.mp3', 0.65)
+    state.turnCanPaofeng.value = false
+    send({ type: 'paofeng' })
+  }
+
+  function userRollDice() {
+    if (!isUserTurn()) return
+    clearCountdown()
+    playSound('click.mp3', 0.65)
+    state.turnCanRollDice.value = false
+    state.turnCanStraightKong.value = false
+    send({ type: 'roll_dice' })
+  }
+
+  function userStraightKong() {
+    if (!isUserTurn()) return
+    clearCountdown()
+    playSound('click.mp3', 0.65)
+    state.turnCanRollDice.value = false
+    state.turnCanStraightKong.value = false
+    send({ type: 'straight_kong' })
   }
 
   function userHu() {
@@ -173,6 +217,10 @@ export function createRemoteActionController({
     userGangFromDiscard,
     userGang,
     userWindKong,
+    userGreenDraw,
+    userPaofeng,
+    userRollDice,
+    userStraightKong,
     userHu,
   }
 }

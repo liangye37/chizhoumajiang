@@ -1,19 +1,79 @@
 // 「莲花麻将」AI 决策层（纯函数）：看手牌/局面 → 给出动作命令，不改任何状态。
 // 决策与执行分离，可独立单元测试。
 import type { Meld, TileType } from '../../core/contracts/types'
+import { HONORS } from '../../core/rules/tiles'
 import { removeMatches } from '../../core/rules/actions'
-import { canPeng, computeJokerSubstitutes, concealedKongs, isWinningHand, matchingCount, waitingTiles, windKong, type ChiMeld, LOTUS_RULESET } from './lotusRules'
+import { canPeng, canUseGreenDraw, computeJokerSubstitutes, concealedKongs, countKongMelds, evaluateKongDiceEligibility, isWinningHand, matchingCount, waitingTiles, windKong, type ChiMeld, LOTUS_RULESET } from './lotusRules'
+import { DEAD_WALL_STACKS, DEAD_WALL_TILES } from './lotusWall'
 import type { RuleSet } from '../../core/rules/ruleset'
 import { hasReadyDiscard, projectKongBloom } from './kongProjection'
 import { compareHandProgress, evaluateHandProgress, type HandProgress } from '../../shared/ai/handProgress'
-import { sevenPairsPotential, shiSanLanPotential, thirteenOrphansPotential } from './bloodFlow/patternPotentials'
-import type { KongValueKind } from './bloodFlow/kongValue'
+
+export type KongValueKind = 'discard-gang' | 'added-kong' | 'concealed-kong' | 'wind-kong'
+
+const THIRTEEN_ORPHAN_TERMINALS: TileType[] = [
+  'm1', 'm9', 'p1', 'p9', 's1', 's9',
+  'east', 'south', 'west', 'north', 'red', 'green', 'white',
+]
+
+function shiSanLanPotential(hand: readonly TileType[], jokers: readonly TileType[]) {
+  const jokerSet = new Set(jokers)
+  const natural = hand.filter((tile) => !jokerSet.has(tile))
+  let defects = natural.length - new Set(natural).size
+  for (const suit of ['m', 'p', 's']) {
+    const ranks = natural
+      .filter((tile) => tile.length === 2 && tile[0] === suit)
+      .map((tile) => Number(tile[1]))
+      .sort((a, b) => a - b)
+    for (let index = 1; index < ranks.length; index += 1) {
+      if (ranks[index] - ranks[index - 1] < 3) defects += 1
+    }
+  }
+  const honorsHeld = HONORS.filter((honor) => natural.includes(honor)).length
+  const jokerCount = hand.length - natural.length
+  const honorShortfall = Math.max(0, 7 - honorsHeld)
+  const jokersAfterHonors = Math.max(0, jokerCount - honorShortfall)
+  const defectsAfterJokers = Math.max(0, defects - jokersAfterHonors)
+  if (defectsAfterJokers > 3) return 0
+  return (4 - defectsAfterJokers) * 4 + honorsHeld + jokerCount
+}
+
+function thirteenOrphansPotential(hand: readonly TileType[], jokers: readonly TileType[]) {
+  const jokerSet = new Set(jokers)
+  const natural = hand.filter((tile) => !jokerSet.has(tile))
+  const heldKinds = THIRTEEN_ORPHAN_TERMINALS.filter((tile) => natural.includes(tile)).length
+  const jokerCount = hand.length - natural.length
+  const kindsAfterJokers = heldKinds + jokerCount
+  if (kindsAfterJokers < 10) return 0
+  const hasPair = THIRTEEN_ORPHAN_TERMINALS.some((tile) => matchingCount(natural, tile) >= 2)
+  const pairScore = hasPair || jokerCount >= 2 ? 8 : 0
+  return (kindsAfterJokers - 10) * 3 + pairScore
+}
+
+function sevenPairsPotential(hand: readonly TileType[], jokers: readonly TileType[]) {
+  const jokerSet = new Set(jokers)
+  const counts = new Map<TileType, number>()
+  let jokersInHand = 0
+  hand.forEach((tile) => {
+    if (jokerSet.has(tile)) jokersInHand += 1
+    else counts.set(tile, (counts.get(tile) ?? 0) + 1)
+  })
+  let pairs = 0
+  let singles = 0
+  counts.forEach((count) => {
+    pairs += Math.floor(count / 2)
+    singles += count % 2
+  })
+  const nearSeven = pairs + Math.min(singles, jokersInHand)
+  if (nearSeven < 5) return 0
+  return nearSeven * 4
+}
 
 function wildcardSet(jokers: readonly TileType[]) {
   return new Set<TileType>([...jokers, ...computeJokerSubstitutes([...jokers])])
 }
 
-/** Shared automation candidate policy, also used by blood-flow and deadline fallbacks. */
+/** Shared automation candidate policy, also used by deadline fallbacks. */
 export function lotusDiscardCandidates(hand: readonly TileType[], jokers: readonly TileType[], allowedIndices: readonly number[] = hand.map((_, i) => i)) {
   // Only actual jokers are protected; a substitute white participates in evaluation.
   const protectedTiles = new Set(jokers)
@@ -56,6 +116,9 @@ function aiWaitingTiles(hand: TileType[], exposedMelds: number, jokers: TileType
 
 export type LotusTurnDecision =
   | { kind: 'win' }
+  | { kind: 'green-draw' }
+  | { kind: 'straight-kong' }
+  | { kind: 'roll-dice' }
   | { kind: 'added-kong'; meldIndex: number }
   | { kind: 'concealed-kong'; tile: TileType }
   | { kind: 'wind-kong' }
@@ -70,8 +133,8 @@ export type LotusClaimAction =
 export type LotusRobKongAction = 'win' | 'pass'
 
 /**
- * 开杠价值钩子（第 3 步，2026-09-13）：由血流策略注入，返回开杠候选的净值
- * `杠收益 − 防守风险 − 自手牌型损失`（见 bloodFlow/kongValue.ts）。
+ * 开杠价值钩子（第 3 步，2026-09-13）：由玩法策略按需注入，返回开杠候选的净值
+ * `杠收益 − 防守风险 − 自手牌型损失`。
  *
  * **不注入时经典玩法行为完全不变**：明杠仍"能杠必杠"，暗杠/风杠/补杠仍走"已听牌则放弃"的旧启发式。
  * 注入后这些动作改由净值决定（> 0 才压过"不杠"），调用方再与最佳非杠候选（胡/碰/吃/弃牌）比较。
@@ -94,6 +157,10 @@ export interface LotusTurnView {
   melds: Meld[]
   exposedMelds: number
   kongBloom: boolean
+  /** 本回合是否跳过了摸牌（碰后/第 1 杠后出牌，不可发动掷色子/直杠/胡）。 */
+  skipDraw?: boolean
+  /** 本回合是否禁止发动掷色子/直杠（如第 1 杠后用发财补牌）。 */
+  forbidDice?: boolean
   jokers: TileType[]
   visibleTiles?: TileType[]
   publicTiles?: TileType[]
@@ -101,12 +168,14 @@ export interface LotusTurnView {
   earlyRound?: boolean
   /** 剩余牌墙张数（残局节奏用） */
   wallCount?: number
+  /** 剩余物理牌墙墩数（≤ 4 墩不可继续补摸） */
+  remainingStacks?: number
   ruleset?: RuleSet
-  /** 可选：番型潜力收益（点），血流策略注入；不传则行为与经典一致。 */
+  /** 可选：番型潜力收益（点），由玩法策略注入；不传则行为与默认一致。 */
   patternBonus?: (hand: TileType[], melds: Meld[]) => number
-  /** 可选：弃牌放炮成本（点），血流策略注入。 */
+  /** 可选：弃牌放炮成本（点），由玩法策略注入。 */
   safetyExposure?: (tile: TileType) => number
-  /** 可选：开杠价值（杠收益 − 防守风险 − 自手牌型损失），血流策略注入；不传则用旧启发式。 */
+  /** 可选：开杠价值（杠收益 − 防守风险 − 自手牌型损失），由玩法策略注入；不传则用默认启发式。 */
   kongEvaluator?: KongEvaluator
 }
 
@@ -126,9 +195,11 @@ export interface LotusClaimView {
   earlyRound?: boolean
   /** 剩余牌墙张数（残局节奏用） */
   wallCount?: number
-  /** 可选：番型潜力收益（点），血流策略注入；不传则行为与经典一致。 */
+  /** 剩余物理牌墙墩数（≤ 4 墩不可继续补摸） */
+  remainingStacks?: number
+  /** 可选：番型潜力收益（点），由玩法策略注入；不传则行为与默认一致。 */
   patternBonus?: (hand: TileType[], melds: Meld[]) => number
-  /** 可选：弃牌放炮成本（点），血流策略注入。 */
+  /** 可选：弃牌放炮成本（点），由玩法策略注入。 */
   safetyExposure?: (tile: TileType) => number
   /** 可选：现有副露（供 patternBonus 统计杠/碰）。 */
   melds?: Meld[]
@@ -136,7 +207,7 @@ export interface LotusClaimView {
   claimMeldProjection?: boolean
   /** 未听→听牌的吃碰仍须综合分严格优于过；缺省保持原有听牌硬优先。 */
   claimReadyNetGuard?: boolean
-  /** 可选：开杠价值（杠收益 − 防守风险 − 自手牌型损失），血流策略注入；不传则用旧启发式。 */
+  /** 可选：开杠价值（杠收益 − 防守风险 − 自手牌型损失），由玩法策略注入；不传则用默认启发式。 */
   kongEvaluator?: KongEvaluator
 }
 
@@ -163,16 +234,30 @@ function acceptsKong(
   return evaluator({ hand: view.hand, jokers: view.jokers, publicTiles: view.publicTiles, ...context }).net > 0
 }
 
-/** 回合决策：杠后全听特例 → 自摸胡 → 补杠 → 暗杠 → 乱风杠 → 弃牌。
+/** 回合决策：直杠(8x) → 杠后全听特例 → 自摸胡 → 掷色子(4x) → 暗杠 → 乱风杠 → 弃牌。
  * random 注入以便引擎建议确定性化；默认 Math.random 维持既有行为。 */
 export function decideTurn(view: LotusTurnView, random: () => number = Math.random): LotusTurnDecision {
   const kongEvaluator = view.kongEvaluator
-  const guaranteedConcealedKong = (view.ruleset ?? LOTUS_RULESET).win
-    .concealedKongs(view.hand, { jokers: view.jokers })
-    .find((tile) => projectKongBloom({
-      kind: 'concealed-kong', hand: view.hand, exposedMelds: view.exposedMelds,
-      jokers: view.jokers, tile, visibleTiles: view.visibleTiles,
-    }).guaranteedKongBloom)
+  const activeRuleset = view.ruleset ?? LOTUS_RULESET
+  const isCongyang = activeRuleset.id === 'congyang'
+  const substitutes = computeJokerSubstitutes(view.jokers)
+
+  const kongDice = isCongyang && !view.skipDraw && !view.forbidDice
+    ? evaluateKongDiceEligibility(view.hand, view.melds, view.jokers, substitutes)
+    : { canRollDice: false, canStraightKong: false, autoConcealedKongTile: null, waits: [] }
+
+  // 直杠（8× 必胜）优先级最高
+  if (kongDice.canStraightKong) return { kind: 'straight-kong' }
+
+  const canKongBloomOnConcealed = !isCongyang || countKongMelds(view.melds) >= 1
+  const guaranteedConcealedKong = canKongBloomOnConcealed
+    ? activeRuleset.win
+      .concealedKongs(view.hand, { jokers: view.jokers })
+      .find((tile) => projectKongBloom({
+        kind: 'concealed-kong', hand: view.hand, exposedMelds: view.exposedMelds,
+        jokers: view.jokers, tile, visibleTiles: view.visibleTiles,
+      }).guaranteedKongBloom)
+    : undefined
   if (guaranteedConcealedKong) return { kind: 'concealed-kong', tile: guaranteedConcealedKong }
 
   if (windKong(view.hand, view.jokers) && projectKongBloom({
@@ -180,36 +265,56 @@ export function decideTurn(view: LotusTurnView, random: () => number = Math.rand
     jokers: view.jokers, visibleTiles: view.visibleTiles,
   }).guaranteedKongBloom) return { kind: 'wind-kong' }
 
-  if ((view.ruleset ?? LOTUS_RULESET).win.isWinningHand(view.hand, view.exposedMelds, { jokers: view.jokers })) return { kind: 'win' }
+  if (!view.skipDraw && activeRuleset.win.isWinningHand(view.hand, view.exposedMelds, { jokers: view.jokers, jokerSubstitutes: substitutes })) {
+    return { kind: 'win' }
+  }
 
-  const meldIndex = view.melds.findIndex(
-    (meld) => meld.type === 'peng'
-      && view.hand.includes(meld.tile),
-  )
-  if (meldIndex >= 0 && acceptsKong(view, kongEvaluator, {
-    kind: 'added-kong', melds: view.melds, tile: view.melds[meldIndex].tile, meldIndex,
-  }, () => shouldTakeAddedKong(view))) return { kind: 'added-kong', meldIndex }
+  // 带杠听牌且常规未胡：果断发动掷色子（4×）
+  if (kongDice.canRollDice) return { kind: 'roll-dice' }
 
-  const kong = (view.ruleset ?? LOTUS_RULESET).win.concealedKongs(view.hand, { jokers: view.jokers })[0]
+  // 遇到可补花的非钻发财：优先补花，而不是留手或直接打出
+  const hasDrawableWall = view.remainingStacks != null
+    ? view.remainingStacks > DEAD_WALL_STACKS
+    : (view.wallCount ?? Infinity) > DEAD_WALL_TILES
+  if (
+    isCongyang
+    && canUseGreenDraw(view.hand, view.jokers)
+    && hasDrawableWall
+  ) {
+    return { kind: 'green-draw' }
+  }
+
+  if (!isCongyang) {
+    const meldIndex = view.melds.findIndex(
+      (meld) => meld.type === 'peng'
+        && view.hand.includes(meld.tile),
+    )
+    if (meldIndex >= 0 && acceptsKong(view, kongEvaluator, {
+      kind: 'added-kong', melds: view.melds, tile: view.melds[meldIndex].tile, meldIndex,
+    }, () => shouldTakeAddedKong(view))) return { kind: 'added-kong', meldIndex }
+  }
+
+  const kong = activeRuleset.win.concealedKongs(view.hand, { jokers: view.jokers })[0]
   if (kong && acceptsKong(view, kongEvaluator, { kind: 'concealed-kong', melds: view.melds, tile: kong },
     () => shouldTakeConcealedKong(view, kong))) return { kind: 'concealed-kong', tile: kong }
 
   if (windKong(view.hand, view.jokers) && acceptsKong(view, kongEvaluator,
     { kind: 'wind-kong', melds: view.melds }, () => shouldTakeWindKong(view))) return { kind: 'wind-kong' }
 
+  const discardIndex = chooseDiscardIndex(view.hand, view.jokers, random, {
+    exposedMelds: view.exposedMelds,
+    visibleTiles: view.visibleTiles,
+    publicTiles: view.publicTiles,
+    upperLastDiscard: view.upperLastDiscard,
+    earlyRound: view.earlyRound,
+    wallCount: view.wallCount,
+    patternBonus: view.patternBonus,
+    safetyExposure: view.safetyExposure,
+    melds: view.melds,
+  })
   return {
     kind: 'discard',
-    handIndex: chooseDiscardIndex(view.hand, view.jokers, random, {
-      exposedMelds: view.exposedMelds,
-      visibleTiles: view.visibleTiles,
-      publicTiles: view.publicTiles,
-      upperLastDiscard: view.upperLastDiscard,
-      earlyRound: view.earlyRound,
-      wallCount: view.wallCount,
-      patternBonus: view.patternBonus,
-      safetyExposure: view.safetyExposure,
-      melds: view.melds,
-    }),
+    handIndex: discardIndex,
   }
 }
 
@@ -222,7 +327,7 @@ function isTenpai(hand: TileType[], exposedMelds: number, jokers: TileType[]): b
  * 补杠：把第 4 张亮出后别家可抢杠胡。牌河该牌出现越少，别家听它的可能性越高；
  * 若手牌已听牌，补杠会破坏手牌结构且暴露被抢风险 → 放弃。
  *
- * 血流注入 kongEvaluator 后不再走这条（改由"杠收益 − 抢杠风险 − 向听损失"定价），
+ * 注入 kongEvaluator 后不再走这条（改由"杠收益 − 抢杠风险 − 向听损失"定价），
  * 这里保留为经典玩法的口径。
  */
 function shouldTakeAddedKong(view: LotusTurnView): boolean {
@@ -234,12 +339,12 @@ function shouldTakeAddedKong(view: LotusTurnView): boolean {
 }
 
 /** 暗杠：移除 4 张后结构大变；已听牌时杠会破坏听牌 → 放弃，未听牌则杠（+6B 收益）。
- * 血流注入 kongEvaluator 后改由开杠价值定价（手上的四张可能是豪华七对的本体）。 */
+ * 注入 kongEvaluator 后改由开杠价值定价（手上的四张可能是豪华七对的本体）。 */
 function shouldTakeConcealedKong(view: LotusTurnView, _tile: TileType): boolean {
   return !isTenpai(view.hand, view.exposedMelds, view.jokers)
 }
 
-/** 风杠：同样移除 4 张；已听牌时放弃（血流注入 kongEvaluator 后由开杠价值定价）。 */
+/** 风杠：同样移除 4 张；已听牌时放弃（注入 kongEvaluator 后由开杠价值定价）。 */
 function shouldTakeWindKong(view: LotusTurnView): boolean {
   return !isTenpai(view.hand, view.exposedMelds, view.jokers)
 }
@@ -249,7 +354,7 @@ export function decideClaim(view: LotusClaimView): LotusClaimAction {
   // 杠后会从牌尾补牌，无法仅凭当前 13 张手牌准确判断补牌后的听口，
   // 因此继续保留杠的最高优先级；碰与吃则必须比较动作后的听牌质量。
   //
-  // 第 3 步（2026-09-13）：血流注入 kongEvaluator 后，明杠也变成"计分开杠"——
+  // 第 3 步（2026-09-13）：注入 kongEvaluator 后，明杠也变成"计分开杠"——
   // 明杠会造出一副露（门清没了）并拆掉手上的三张（七对/豪华七对路线没了），
   // 这些损失按点折算后与"不杠"（保留手牌，即最佳非杠候选：碰/吃/过）比较，净值为正才杠。
   if (view.canGang) {
@@ -291,10 +396,18 @@ export function decideClaim(view: LotusClaimView): LotusClaimAction {
       view.wallCount,
       afterClaimExtras({ type: 'peng', tile: view.tile, tiles: [view.tile, view.tile, view.tile], from: view.from }),
     )
-    if (discard) candidates.push({
-      action: { kind: 'peng', discardIndex: discard.index },
-      quality: discard.quality,
-    })
+    if (discard) {
+      // 碰后手牌含可补花的非钻发财时，不直接带 discardIndex 弃牌，交由下一拍回合触发 green-draw 补花
+      const hasDrawableWall = view.remainingStacks != null
+        ? view.remainingStacks > DEAD_WALL_STACKS
+        : (view.wallCount ?? Infinity) > DEAD_WALL_TILES
+      const deferToGreenDraw = canUseGreenDraw(afterPeng, view.jokers)
+        && hasDrawableWall
+      candidates.push({
+        action: deferToGreenDraw ? { kind: 'peng' } : { kind: 'peng', discardIndex: discard.index },
+        quality: discard.quality,
+      })
+    }
   }
 
   for (const meld of view.chiOptions) {
@@ -349,7 +462,7 @@ interface DiscardQuality {
   progress: HandProgress
 }
 
-/** 可选扩展（血流策略注入；经典调用不传，行为不变）。 */
+/** 可选扩展（由玩法策略注入；不传时行为不变）。 */
 interface DiscardExtras {
   melds?: Meld[]
   patternBonus?: (hand: TileType[], melds: Meld[]) => number
@@ -565,9 +678,9 @@ interface DiscardOptions {
   upperLastDiscard?: TileType
   earlyRound?: boolean
   wallCount?: number
-  /** 可选：番型潜力收益（点），血流策略注入；不传则行为与经典一致。 */
+  /** 可选：番型潜力收益（点），由玩法策略注入；不传则行为与默认一致。 */
   patternBonus?: (hand: TileType[], melds: Meld[]) => number
-  /** 可选：弃牌放炮成本（点），血流策略注入。 */
+  /** 可选：弃牌放炮成本（点），由玩法策略注入。 */
   safetyExposure?: (tile: TileType) => number
   /** 可选：现有副露（供 patternBonus 统计杠/碰）。 */
   melds?: Meld[]

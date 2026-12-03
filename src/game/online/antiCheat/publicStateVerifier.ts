@@ -14,16 +14,20 @@ const SEAT_MIN = 0
 const SEAT_MAX = 3
 const PLAYER_COUNT = 4
 
+function isFlipWallRuleset(rulesetId: ServerSnapshot['rulesetId']) {
+  return rulesetId === 'lotus-legacy' || rulesetId === 'congyang'
+}
+
 function initialWallCount(snapshot: ServerSnapshot) {
-  // 莲花麻将在第一次掷骰/翻精前仍保留 136 张环墙；翻精墩移除后才变成
-  // 134 张可摸牌墙。重进时可能先收到 phase=dealing 的这帧合法中间态，
-  // 不能从整局一开始就用 134 张校验。
+  // 翻钻玩法在第一次掷骰/翻钻前仍保留 136 张环墙；翻出指示牌（顶层 1 张）后变成
+  // 135 张可摸牌墙（底张仍可摸走）。重进时可能先收到 phase=dealing 的这帧合法中间态，
+  // 不能从整局一开始就用 135 张校验。
   if (
-    snapshot.rulesetId === 'lotus-legacy'
+    isFlipWallRuleset(snapshot.rulesetId)
     && snapshot.phase === 'dealing'
     && snapshot.flipTile == null
   ) return WALL_TOTAL
-  return snapshot.rulesetId === 'lotus-legacy' ? WALL_TOTAL_WITHOUT_FLIP : WALL_TOTAL
+  return isFlipWallRuleset(snapshot.rulesetId) ? WALL_TOTAL_WITHOUT_FLIP : WALL_TOTAL
 }
 
 export function verifySnapshot(snapshot: ServerSnapshot): SnapshotViolation[] {
@@ -54,6 +58,22 @@ export function verifySnapshot(snapshot: ServerSnapshot): SnapshotViolation[] {
   // 墙一致性
   if (snapshot.wall && snapshot.wallCount !== snapshot.wall.length) {
     violations.push({ code: 'WALL_COUNT', message: `wallCount=${snapshot.wallCount} 与 wall.length=${snapshot.wall.length} 不符` })
+  }
+  if (snapshot.wallSlots) {
+    if (snapshot.wallSlots.length !== snapshot.wallCount) {
+      violations.push({
+        code: 'WALL_SLOTS_COUNT',
+        message: `wallSlots.length=${snapshot.wallSlots.length} 与 wallCount=${snapshot.wallCount} 不符`,
+      })
+    }
+    const seen = new Set<number>()
+    for (const slot of snapshot.wallSlots) {
+      if (!Number.isInteger(slot) || slot < 0 || slot >= WALL_TOTAL || seen.has(slot)) {
+        violations.push({ code: 'WALL_SLOTS_INVALID', message: `非法或重复的牌墙物理槽位：${slot}` })
+        break
+      }
+      seen.add(slot)
+    }
   }
 
   // 房主会话/快照代次只做格式校验；跨代和倒序由客户端 reconciler 继续校验。

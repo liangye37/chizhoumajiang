@@ -65,7 +65,7 @@ function assetsFor(ids: readonly CharacterId[]): string[] {
  * 如需显式全量预取可传 ANIME_CHARACTER_IDS。
  *
  * 头像与立绘都走「物化」：抓成 blob URL 并预热解码。它们出现的窗口很短或会被反复重建
- * （吃碰杠 cue 1s 级、血流胡牌立绘满不透明度约 370ms、座位与结算名单每局重建），
+ * （吃碰杠 cue 1s 级、胡牌立绘满不透明度约 370ms、座位与结算名单每局重建），
  * 只把字节放进 HTTP 缓存不够——线上静态资源 `cache-control: public, max-age=60`，
  * 过了新鲜期每次渲染都要先发一次协商校验、再叠现场解码（实测单张 249KB 在真实网络下
  * 要 0.7~1.7 秒），头像/立绘就会迟到或时有时无。blob 是同源本地字节、不会再校验。

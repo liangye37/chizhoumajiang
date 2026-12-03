@@ -20,7 +20,7 @@ import type { AnalysisReproduction } from './types'
  *   **终局牌墙**，不是复现起点）；
  * - 开局**读数**（`openingScores` / `postDealHands` / 翻精结果）：在 `beginTurn` 那一刻取 ——
  *   发牌完成、还没进入第一手决策。局末读 `state.players` 拿到的是终局手牌与终局分数，
- *   拿它当"起始状态"就是血流踩过的那个坑。
+ *   拿它当"起始状态"就会把终局牌墙误当成复现起点。
  */
 export interface LotusReproductionInput {
   /** 本局在整场里的序号（1 起，与展示回放同一套口径，见 `lotusLegacyAdapter.roundIdOf`）。 */
@@ -104,7 +104,7 @@ const MISMATCH_HEAD = '发牌算法变了或记录与引擎不一致'
  * 比对"重跑重新发牌得到的手牌"与记录里的 `postDealHands`。
  *
  * **这是本方案最重要的一道闸**：不一致就直接停 —— 否则重跑只是拿**另一副牌**跑了一遍，
- * 结束分数自然对不上，读方却会把它读成"牌流复现失败"（血流在"复现数据缺字段"上吃过同类亏）。
+ * 结束分数自然对不上，读方却会把它读成"牌流复现失败"（"复现数据缺字段"上吃过同类亏）。
  * 逐张按牌面比较（不排序、不比集合）：手牌顺序也是发牌算法的一部分，同牌不同位同样是差异。
  */
 export function comparePostDealHands(
@@ -194,7 +194,7 @@ export function compareLotusOpeningExtras(
 /**
  * 把控制器的返回值折成**可重跑的命令条目**（形状 = `AnalysisCommandEntry`，与 P0 决策记录同源）。
  *
- * 两处必须按这个玩法的实际情况处理，不能照抄血流：
+ * 两处必须按这个玩法的实际情况处理，不能照抄别的玩法：
  * 1. 控制器返回的动作有**三套形状**（回合/鸣牌的动作对象、吃的 `ChiMeld`、抢杠的**裸字符串**）
  *    ⇒ 先用 `toLotusActionLike` 归一，否则抢杠的 `'pass'` 会被记成 `kind: 'unknown'`；
  * 2. **碰带的 `discardIndex` 必须记**（见 `AnalysisReproduction.commands[].discardIndex` 的说明）：
@@ -212,7 +212,7 @@ export function lotusCommandEntry(
     ...(picked?.tile !== undefined ? { tile: picked.tile } : {}),
     // `handIndex` 是归一后的名字，`commandEntryFromAction` 两种写法都认（见那里的注释）。
     ...(picked?.handIndex !== undefined ? { handIndex: picked.handIndex } : {}),
-    // 吃的组合在归一后是 `meld`（牌面数组），条目里叫 `tiles`：与血流的组合动作同一个字段。
+    // 吃的组合在归一后是 `meld`（牌面数组），条目里叫 `tiles`：与联机报文的组合动作同一个字段。
     ...(picked?.meld?.length ? { tiles: picked.meld } : {}),
     ...(picked?.meldIndex !== undefined ? { meldIndex: picked.meldIndex } : {}),
     ...(typeof raw.discardIndex === 'number' ? { discardIndex: raw.discardIndex } : {}),
@@ -223,7 +223,7 @@ export function lotusCommandEntry(
  * 命令条目的**区分键**：靠它把记录里的动作对回"重跑此刻的合法动作"。
  *
  * 复用适配层那套（`actionMatchKey`）而不是另写一套：弃牌看手牌下标、补杠看副露下标、暗杠看牌、
- * 吃看组合（排序后比）。唯一的差别是**字段名** —— 条目里组合叫 `tiles`（血流的写法），
+ * 吃看组合（排序后比）。唯一的差别是**字段名** —— 条目里组合叫 `tiles`（联机报文的写法），
  * 合法动作里叫 `meld`（`AnalysisLegalAction` 的写法），所以在调用前统一一次。
  */
 export function commandEntryMatchKey(entry: { kind: string; tile?: string; handIndex?: number; meldIndex?: number; tiles?: readonly string[] }): string {

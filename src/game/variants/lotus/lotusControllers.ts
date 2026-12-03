@@ -3,7 +3,7 @@
 // 这里把「某个玩家的回合/响应」转换成可执行的命令。
 import type { Meld, TileType } from '../../core/contracts/types'
 import type { ActionPrompt } from '../../core/contracts/gamePort'
-import { type ChiMeld, LOTUS_RULESET } from './lotusRules'
+import { type ChiMeld, computeJokerSubstitutes, LOTUS_RULESET } from './lotusRules'
 import type { RuleSet } from '../../core/rules/ruleset'
 import type { LlmAdapterFields } from '../../core/controllers/playerController'
 import {
@@ -19,7 +19,10 @@ import { createPendingAction } from '../../shared/runtime/pendingAction'
 
 export type LotusTurnAction =
   | { kind: 'win' }
+  | { kind: 'green-draw' }
   | { kind: 'paofeng' }
+  | { kind: 'roll-dice' }
+  | { kind: 'straight-kong' }
   | { kind: 'added-kong'; meldIndex: number }
   | { kind: 'concealed-kong'; tile: TileType }
   | { kind: 'wind-kong' }
@@ -31,6 +34,7 @@ export interface LotusTurnContext extends LlmAdapterFields {
   exposedMelds: number
   kongBloom: boolean
   skipDraw: boolean
+  forbidDice?: boolean
   isDealer: boolean
   jokers: TileType[]
   visibleTiles?: TileType[]
@@ -39,6 +43,8 @@ export interface LotusTurnContext extends LlmAdapterFields {
   earlyRound?: boolean
   /** 剩余牌墙张数（残局节奏用） */
   wallCount?: number
+  /** 剩余物理牌墙墩数（≤ 4 墩即流局） */
+  remainingStacks?: number
   ruleset?: RuleSet
 }
 
@@ -49,6 +55,7 @@ export interface LotusHuContext {
   from: number
   dihu: boolean
   jokers: TileType[]
+  wildcardTiles?: TileType[]
   canPeng: boolean
   canGang: boolean
   chiOptions: ChiMeld[]
@@ -71,6 +78,8 @@ export interface LotusClaimContext extends LlmAdapterFields {
   earlyRound?: boolean
   /** 剩余牌墙张数（残局节奏用） */
   wallCount?: number
+  /** 剩余物理牌墙墩数（≤ 4 墩即流局） */
+  remainingStacks?: number
 }
 
 export interface LotusChiContext extends LlmAdapterFields {
@@ -166,7 +175,7 @@ export class LotusHumanController implements LotusController {
     this.bridge.selectedIndex.value = -1
     this.bridge.actionPrompt.value = null
     this.bridge.canHu.value = !ctx.skipDraw
-      && (ctx.ruleset ?? LOTUS_RULESET).win.isWinningHand(ctx.hand, ctx.exposedMelds, { jokers: ctx.jokers, jokerSubstitutes: ['white'] })
+      && (ctx.ruleset ?? LOTUS_RULESET).win.isWinningHand(ctx.hand, ctx.exposedMelds, { jokers: ctx.jokers, jokerSubstitutes: computeJokerSubstitutes(ctx.jokers) })
     this.bridge.canKong.value = []
     this.bridge.canWindKong.value = false
     this.bridge.activateTurn()
@@ -250,8 +259,20 @@ export class LotusHumanController implements LotusController {
     if (!this.turnAction.resolve({ kind: 'win' })) return
     this._cleanupTurn()
   }
+  resolveGreenDraw() {
+    if (!this.turnAction.resolve({ kind: 'green-draw' })) return
+    this._cleanupTurn()
+  }
   resolvePaofeng() {
     if (!this.turnAction.resolve({ kind: 'paofeng' })) return
+    this._cleanupTurn()
+  }
+  resolveRollDice() {
+    if (!this.turnAction.resolve({ kind: 'roll-dice' })) return
+    this._cleanupTurn()
+  }
+  resolveStraightKong() {
+    if (!this.turnAction.resolve({ kind: 'straight-kong' })) return
     this._cleanupTurn()
   }
   resolveAddedKong(meldIndex: number) {
@@ -337,12 +358,15 @@ export class LotusAiController implements LotusController {
       melds: ctx.melds,
       exposedMelds: ctx.exposedMelds,
       kongBloom: ctx.kongBloom,
+      skipDraw: ctx.skipDraw,
+      forbidDice: ctx.forbidDice,
       jokers: ctx.jokers,
       visibleTiles: ctx.visibleTiles,
       publicTiles: ctx.publicTiles,
       upperLastDiscard: ctx.upperLastDiscard,
       earlyRound: ctx.earlyRound,
       wallCount: ctx.wallCount,
+      remainingStacks: ctx.remainingStacks,
       ruleset: ctx.ruleset,
     }))
   }
@@ -377,6 +401,7 @@ export class LotusAiController implements LotusController {
       upperLastDiscard: ctx.upperLastDiscard,
       earlyRound: ctx.earlyRound,
       wallCount: ctx.wallCount,
+      remainingStacks: ctx.remainingStacks,
     })
     if (decision.kind === 'gang') return { kind: 'gang' }
     if (decision.kind === 'peng') return { kind: 'peng', discardIndex: decision.discardIndex }
@@ -400,6 +425,9 @@ export class LotusAiController implements LotusController {
   private mapTurn(decision: LotusTurnDecision): LotusTurnAction {
     switch (decision.kind) {
       case 'win': return { kind: 'win' }
+      case 'green-draw': return { kind: 'green-draw' }
+      case 'straight-kong': return { kind: 'straight-kong' }
+      case 'roll-dice': return { kind: 'roll-dice' }
       case 'added-kong': return { kind: 'added-kong', meldIndex: decision.meldIndex }
       case 'concealed-kong': return { kind: 'concealed-kong', tile: decision.tile }
       case 'wind-kong': return { kind: 'wind-kong' }

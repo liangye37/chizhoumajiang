@@ -29,10 +29,10 @@ export function createPlayerSelectors(options: PlayerSelectorOptions) {
   const wildcards = () => options.getWildcards?.() ?? []
   return createRulePlayerSelectors({
     ...options,
-    // 经典排除花牌红中；莲花麻将听口候选 = 全部 34 种（含精面，与 lotusRules.waitingTiles
-    // 候选池一致），听全部时 any=true 显示「听任意」，与广麻提示一致。
+    // 经典排除花牌红中；翻钻玩法听口候选 = 全部 34 种（含钻面，与 lotusRules.waitingTiles
+    // 候选池一致），听全部时 any=true 显示「听任意」。
     availableWaitTiles: () => (
-      ruleset().id === 'lotus-legacy'
+      ruleset().id === 'lotus-legacy' || ruleset().id === 'congyang'
         ? [...TILE_TYPES]
         : TILE_TYPES.filter((tile) => tile !== 'red')
     ),

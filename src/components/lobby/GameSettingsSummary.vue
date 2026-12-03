@@ -7,17 +7,17 @@ interface Props {
 }
 
 defineProps<Props>()
-defineEmits<{ selectMatch: []; selectRule: [] }>()
 </script>
 
 <template>
   <section class="game-settings" aria-label="对局设置">
     <p class="game-settings-title">对局设置</p>
-    <button type="button" data-action-role="secondary" @click="$emit('selectRule')">
-      <span>玩法</span>
-      <strong>{{ ruleName }}</strong>
-      <small>{{ ruleDescription }}</small>
-      <i aria-hidden="true"></i>
-    </button>
+    <dl class="game-settings-row">
+      <dt>玩法</dt>
+      <dd>
+        <strong>{{ ruleName }}</strong>
+        <small>{{ ruleDescription }}</small>
+      </dd>
+    </dl>
   </section>
 </template>

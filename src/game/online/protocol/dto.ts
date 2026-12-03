@@ -37,6 +37,9 @@ export interface ServerSnapshot {
   jokerTiles?: TileType[]
   wildcardTiles?: TileType[]
   flipStack?: number | null
+  flipBottomTaken?: boolean
+  /** 剩余牌墙各张的物理张位（0..135，不含牌面），用于 3D 准确扣除掷色子翻走的牌。 */
+  wallSlots?: number[]
   openingStack?: number | null
   wallBreakIndex?: number
   wallCount: number

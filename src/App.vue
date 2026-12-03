@@ -162,7 +162,7 @@ watch(tableThemeName, (theme) => {
   remoteAnimeFixedTts.cancel()
 }, { immediate: true })
 /**
- * 翻精癞子的分析接缝（§4/§5）：**必须在 `createLotusLlmControllers` 之前建好** ——
+ * 翻钻癞子的分析接缝（§4/§5）：**必须在 `createLotusLlmControllers` 之前建好** ——
  * 控制器拿 `aiControllers` 入参构造，钩子得在那之前就位；反过来让引擎暴露钩子会绕成
  * "引擎要控制器、控制器要引擎"的循环依赖。所以接缝由 App 侧创建一次，
  * 引擎只用 `windowOpened/windowClosed` 告诉它"该座位在飞的是哪个窗口"。
@@ -189,7 +189,7 @@ const localTableThemeName = ref<TableThemeName>(tableThemeName.value)
 const lotusLlmSeeds = lotusLlm.value.seeds
 const animeCharacterId = ref<CharacterId>(readAnimeCharacterPreference())
 // 本家头像始终是本地默认头像；二次元主题的角色头像只由 `llmAnime` 的表现层覆盖
-// （GameTableHud / SettlementOverlay / BloodFlowResultPlayers 按主题选择），
+// （GameTableHud / SettlementOverlay 按主题选择），
 // 这样非 llmAnime 主题不会显示二次元角色头像，主题热切换也不需要重开一局。
 const localHumanSeed: PlayerSeed = {
   name: '巅峰雀神',
@@ -213,7 +213,7 @@ const llmStats = computed<LlmControllerStats>(() => ({
 }))
 // ── 对局回放（只存本机 IndexedDB，不上服务器）──
 // 录制器在三个单机引擎之间共享：同一时刻只有所选玩法的引擎在跑，局序不会交错。
-// ── AI 分析记录（方案 docs/blood-flow/design/replay-ai-analysis-recording.md）──
+// ── AI 分析记录（方案见 docs/replay-implementation-plan.md）──
 // 独立分析区（自己的数据库与失败域，§9.2/§9.5）；**默认关闭**，玩家在「对局回放」里用开关打开。
 // 开关只影响分析录制，不改变任何策略动作或对局结果（§10.1、§10.7）。
 const analysisStorage = createAnalysisStorage()
@@ -298,19 +298,26 @@ const {
   userGang, userHu, nextRound, returnToLobby,
 } = game
 
-// 莲花麻将专属：翻精指示牌 / 癞子集合 / 3D 牌山断点（仅本地莲花麻将模式有意义）。
+// 翻钻专属：指示牌 / 钻牌（癞子）集合 / 3D 牌山断点（仅本地对局有意义）。
 const lotusTable = computed(() => capabilities.value.lotusTable)
 const userHasWindKong = computed(() => capabilities.value.windKong?.available ?? false)
+const userCanGreenDraw = computed(() => capabilities.value.greenDraw?.available ?? false)
 const userCanPaofeng = computed(() => capabilities.value.paofeng?.available ?? false)
+const userCanRollDice = computed(() => capabilities.value.rollDice?.available ?? false)
+const userCanStraightKong = computed(() => capabilities.value.straightKong?.available ?? false)
 const userChi = (optionIndex: number) => capabilities.value.chi?.choose(optionIndex)
 const userWindKong = () => capabilities.value.windKong?.execute()
+const userGreenDraw = () => capabilities.value.greenDraw?.execute()
 const userPaofeng = () => capabilities.value.paofeng?.execute()
+const userRollDice = () => capabilities.value.rollDice?.execute()
+const userStraightKong = () => capabilities.value.straightKong?.execute()
 const flipTile = computed(() => lotusTable.value?.flipTile ?? null)
 const jokerTiles = computed<TileType[]>(() => lotusTable.value?.jokerTiles ?? [])
 const wildcardTiles = computed<TileType[]>(() => lotusTable.value?.wildcardTiles ?? [])
 const wallBreakIndex = computed(() => lotusTable.value?.wallBreakIndex)
 const flipStack = computed(() => lotusTable.value?.flipStack ?? undefined)
-const remoteRulesetId = computed(() => onlineSession.rulesetId.value)
+const flipBottomTaken = computed(() => lotusTable.value?.flipBottomTaken ?? false)
+const wallSlots = computed(() => lotusTable.value?.wallSlots)
 const remoteSecondDice = computed(() => vibeRemoteGame.secondDice.value)
 // 单机池州麻将第二次掷骰（二骰）；掷出前为 null，不显示角标。
 const lotusSecondDice = computed<[number, number] | undefined>(() => lotusGame.secondDice.value ?? undefined)
@@ -391,13 +398,12 @@ const {
 const replayOpen = ref(false)
 const replayView = ref<{ match: ReplayMatch; rounds: ReplayRound[] } | null>(null)
 const interactionHand = computed(() => {
-  const bloodFlow = capabilities.value.bloodFlow
   if (!gameTableReady.value || !user.value || !tableInteractionsActive(phase.value)
-    || matchFinished.value || bloodFlow?.roundResult || (bloodFlow && bloodFlow.status !== 'playing')
+    || matchFinished.value
     || replayOpen.value || replayView.value) return
   if (gameMode.value === 'remote' && !onlineSession.tableInteractionReady.value) return
   const session = gameMode.value === 'remote' ? roomId.value : selectedRule.value
-  return `${gameMode.value}:${session}:${bloodFlow?.roundId ?? tableHandScope('', round.value, honba.value)}`
+  return `${gameMode.value}:${session}:${tableHandScope('', round.value, honba.value)}`
 })
 watch(interactionHand, tableInteractions.clear, { flush: 'sync' })
 
@@ -446,10 +452,7 @@ watch(matchFinished, (finished) => {
     rank: entry.rank,
   })))
   // 分析记录收尾：刷队列 → 返回分析区状态 → 按展示回放清单回收悬空分析区（§9.2、§9.5）。
-  void (gameMode.value === 'remote' && vibeRemoteGame
-    ? vibeRemoteGame.settleBloodFlowAnalysis()
-    : Promise.resolve()
-  ).then(() => analysis.finish()).then(async (result) => {
+  void analysis.finish().then(async (result) => {
     if (result.matchId && result.status !== 'complete') {
       console.warn('[analysis] 本场分析不完整（可在分析区查看缺失原因）', result)
     }
@@ -520,7 +523,7 @@ watch(result, (value) => {
   if (value || !matchFinished.value) resultVisible.value = Boolean(value)
 })
 
-const lastRound = computed(() => Boolean(result.value && !capabilities.value.bloodFlow && advanceMatchState({
+const lastRound = computed(() => Boolean(result.value && advanceMatchState({
   round: round.value,
   dealer: dealer.value,
   honba: honba.value,
@@ -535,9 +538,7 @@ const continueCountdown = useRemoteContinueCountdown({
   matchFinished,
   waitingNextRound,
   continueRound: nextRound,
-  // 血流自带结算面板倒计时（锚点是局末演出播完），关掉这一份经典倒计时：
-  // 它在血流下不显示，却会在结算快照到达后 10s 静默回执，表现为「倒计时没到 0 就进下一局」。
-  enabled: computed(() => !capabilities.value.bloodFlow),
+  enabled: computed(() => true),
 })
 
 // 联机房间内主题切换锁定：非房主始终锁定；房主开局后也锁定（大厅阶段可改）。
@@ -549,7 +550,7 @@ const themeLockReason = computed(() => (
   isHost.value ? '对局开始后锁定主题' : '主题由房主控制'
 ))
 
-const tingHintEnabled = ref(localStorage.getItem('lgm_ting_hint') !== '0')
+const tingHintEnabled = ref(localStorage.getItem('lgm_ting_hint') === '1')
 function toggleTingHint() {
   tingHintEnabled.value = !tingHintEnabled.value
   try { localStorage.setItem('lgm_ting_hint', tingHintEnabled.value ? '1' : '0') } catch {}
@@ -646,7 +647,10 @@ function changeTableTheme(theme: TableThemeName) {
         :user-discard-waits="userDiscardWaits"
         :user-kongs="userKongs"
         :user-has-wind-kong="userHasWindKong"
+        :user-can-green-draw="userCanGreenDraw"
         :user-can-paofeng="userCanPaofeng"
+        :user-can-roll-dice="userCanRollDice"
+        :user-can-straight-kong="userCanStraightKong"
         :auto-play-enabled="gameMode === 'remote'"
         :auto-play="remoteAutoPlay"
         :llm-bubbles="llmBubbles"
@@ -657,13 +661,13 @@ function changeTableTheme(theme: TableThemeName) {
         :wildcard-tiles="wildcardTiles"
         :ting-hint-enabled="tingHintEnabled"
         :theme-name="tableThemeName"
-        :ruleset-id="gameMode === 'remote' ? remoteRulesetId : selectedRule"
-        :blood-flow="capabilities.bloodFlow"
         :online="false"
         :second-dice="gameMode === 'remote' ? remoteSecondDice : lotusSecondDice"
         :flip-tile="flipTile"
         :wall-break-index="wallBreakIndex"
         :flip-stack="flipStack"
+        :flip-bottom-taken="flipBottomTaken"
+        :wall-slots="wallSlots"
         @select-tile="selectTile"
         @clear-selection="clearUserSelection"
         @discard="userDiscard"
@@ -674,7 +678,10 @@ function changeTableTheme(theme: TableThemeName) {
         @gang="userGang"
         @hu="userHu"
         @wind-kong="userWindKong"
+        @green-draw="userGreenDraw"
         @paofeng="userPaofeng"
+        @roll-dice="userRollDice"
+        @straight-kong="userStraightKong"
         @toggle-auto-play="toggleAutoPlay"
         @ready="handleTableReady"
         @next-round="nextRound"
@@ -715,7 +722,6 @@ function changeTableTheme(theme: TableThemeName) {
       />
 
       <SettlementOverlay
-        v-if="!capabilities.bloodFlow"
         v-model:result-visible="resultVisible"
         :result="result"
         :match-finished="matchFinished"

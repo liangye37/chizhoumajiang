@@ -167,4 +167,22 @@ describe('decodeServerMessage', () => {
     expect(decodeServerMessage({ ...base, matchFinished: true })).toBeTruthy()
     expect(decodeServerMessage({ ...base, phase: 'playing', matchFinished: true })).toBeNull()
   })
+
+  it('accepts congyang rulesetId on state_snapshot and rejoin_ok', () => {
+    const snapshot = {
+      kind: 'state_snapshot', roomId: 'ROOM01', mode: 'east', rulesetId: 'congyang',
+      phase: 'opening', round: 1, dealer: 0, honba: 0, dice: [2, 5],
+      flipTile: 'm1', jokerTiles: ['m2'], wildcardTiles: ['red'],
+      flipStack: 4, openingStack: 18, wallBreakIndex: 36, wallCount: 80,
+      wall: ['m1'], headDrawn: 54, currentPlayer: 0, seat: 0,
+      players: [], result: null, announcement: null, matchFinished: false,
+      lastDiscard: null, winPresentation: null, winningPlayerIndex: -1,
+    }
+    const rejoin = {
+      kind: 'rejoin_ok', seat: 0, rejoin: false, roomId: 'ROOM01',
+      mode: 'east', rulesetId: 'congyang', nickname: '池州玩家', rejoinCode: 'ABCD-1234',
+    }
+    expect(decodeServerMessage(snapshot)).toBe(snapshot)
+    expect(decodeServerMessage(rejoin)).toBe(rejoin)
+  })
 })

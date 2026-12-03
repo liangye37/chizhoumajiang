@@ -1,16 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useGame } from '../../core/local/useGame'
-import { AiController, type PlayerController } from '../../core/controllers/playerController'
 import type { ServerSnapshot } from '../protocol/dto'
 import type { ServerMessage } from '../protocol/messages'
 import { startHostGame } from './hostGameRunner'
 import { createMockVibeRoom } from './mockVibeRoom'
 import { createMockVibeClient } from '../vibe/mockVibeHub'
-import { RemotePlayerController } from './remotePlayerController'
 import { useLotusGame } from '../../variants/lotus/lotusGame'
 import { LotusRemotePlayerController } from './lotusRemotePlayerController'
 import { windKong } from '../../variants/lotus/lotusRules'
-import type { LotusController } from '../../variants/lotus/lotusControllers'
+import { LotusAiController, type LotusController } from '../../variants/lotus/lotusControllers'
 import type { TileType } from '../../core/contracts/types'
 import { createWall, shuffle } from '../../core/rules/tiles'
 
@@ -90,13 +87,13 @@ describe('startHostGame 无头权威', () => {
     const messages: Array<{ kind?: string; players?: unknown[] }> = []
     guestRoom.onMessage((message) => messages.push(message as never))
 
-    const runner = startHostGame<PlayerController>({
+    const runner = startHostGame<LotusController>({
       room: hostRoom,
-      rulesetId: 'lotus-classic',
+      rulesetId: 'lotus-legacy',
       mode: 'east',
       seatByPeer: new Map([[guestRoom.peerId, 1]]),
-      createController: (r, peerId, onPending, onAI) => new RemotePlayerController(r, peerId, onPending, undefined, onAI),
-      createGame: (controllers) => useGame({
+      createController: (r, peerId, onPending, onAI) => new LotusRemotePlayerController(r, peerId, onPending, undefined, onAI),
+      createGame: (controllers) => useLotusGame({
         remoteControllers: controllers,
         playSound: () => {},
         playSoundAndWait: async () => {},
@@ -124,13 +121,13 @@ describe('startHostGame 无头权威', () => {
     const room = createMockVibeRoom(true)
     const snapshots: ServerSnapshot[] = []
     const events: ServerMessage[] = []
-    const runner = startHostGame<PlayerController>({
+    const runner = startHostGame<LotusController>({
       room,
-      rulesetId: 'lotus-classic',
+      rulesetId: 'lotus-legacy',
       mode: 'east',
       seatByPeer: new Map(),
-      createController: () => ({}) as PlayerController,
-      createGame: (controllers) => useGame({
+      createController: () => ({}) as LotusController,
+      createGame: (controllers) => useLotusGame({
         remoteControllers: controllers,
         playSound: () => {},
         playSoundAndWait: async () => {},
@@ -154,17 +151,17 @@ describe('startHostGame 无头权威', () => {
     stubWindow()
     const room = createMockVibeRoom(true)
     const snapshots: ServerSnapshot[] = []
-    const runner = startHostGame<PlayerController>({
+    const runner = startHostGame<LotusController>({
       room,
-      rulesetId: 'lotus-classic',
+      rulesetId: 'lotus-legacy',
       mode: 'east',
       seatByPeer: new Map(),
-      createController: () => ({}) as PlayerController,
+      createController: () => ({}) as LotusController,
       // 全 AI 控制器：headless 下 seat 0 默认为 HumanController（无人操作会卡住庄家回合），
       // 测试需要对局自动推进到有人摸牌。
-      createGame: () => useGame({
+      createGame: () => useLotusGame({
         controllers: [
-          new AiController(), new AiController(), new AiController(), new AiController(),
+          new LotusAiController(), new LotusAiController(), new LotusAiController(), new LotusAiController(),
         ],
         playSound: () => {},
         playSoundAndWait: async () => {},
@@ -528,15 +525,15 @@ describe('startHostGame 无头权威', () => {
   it('大厅先验证新 peerId 时无需第二条 hello 也能恢复座位和结算快照', async () => {
     stubWindow()
     const hostRoom = createMockVibeRoom(true)
-    const runner = startHostGame<PlayerController>({
+    const runner = startHostGame<LotusController>({
       room: hostRoom,
-      rulesetId: 'lotus-classic',
+      rulesetId: 'lotus-legacy',
       mode: 'east',
       seatByPeer: new Map([['old-peer', 1]]),
-      createController: (room, peerId, onPending, onAI, requestContext) => new RemotePlayerController(
+      createController: (room, peerId, onPending, onAI, requestContext) => new LotusRemotePlayerController(
         room, peerId, onPending, undefined, onAI, requestContext,
       ),
-      createGame: (controllers) => useGame({
+      createGame: (controllers) => useLotusGame({
         remoteControllers: controllers,
         playSound: () => {},
         playSoundAndWait: async () => {},
@@ -565,15 +562,15 @@ describe('startHostGame 无头权威', () => {
   it('胡牌结算阶段断线不能转 AI 跳过真人确认屏障', async () => {
     stubWindow()
     const room = createMockVibeRoom(true)
-    const runner = startHostGame<PlayerController>({
+    const runner = startHostGame<LotusController>({
       room,
-      rulesetId: 'lotus-classic',
+      rulesetId: 'lotus-legacy',
       mode: 'east',
       seatByPeer: new Map([['peer-1', 1]]),
-      createController: (r, peerId, onPending, onAI, requestContext) => new RemotePlayerController(
+      createController: (r, peerId, onPending, onAI, requestContext) => new LotusRemotePlayerController(
         r, peerId, onPending, undefined, onAI, requestContext,
       ),
-      createGame: (controllers) => useGame({
+      createGame: (controllers) => useLotusGame({
         remoteControllers: controllers,
         playSound: () => {},
         playSoundAndWait: async () => {},
@@ -610,13 +607,13 @@ describe('startHostGame 无头权威', () => {
     stubWindow()
     const room = createMockVibeRoom(true)
     const snapshots: ServerSnapshot[] = []
-    const runner = startHostGame<PlayerController>({
+    const runner = startHostGame<LotusController>({
       room,
-      rulesetId: 'lotus-classic',
+      rulesetId: 'lotus-legacy',
       mode: 'east',
       seatByPeer: new Map(),
-      createController: () => ({}) as PlayerController,
-      createGame: (controllers) => useGame({
+      createController: () => ({}) as LotusController,
+      createGame: (controllers) => useLotusGame({
         remoteControllers: controllers,
         playSound: () => {},
         playSoundAndWait: async () => {},
@@ -643,16 +640,16 @@ describe('startHostGame 无头权威', () => {
     const room = createMockVibeRoom(true)
     const snapshots: ServerSnapshot[] = []
     let setPending!: (pending: boolean) => void
-    const runner = startHostGame<PlayerController>({
+    const runner = startHostGame<LotusController>({
       room,
-      rulesetId: 'lotus-classic',
+      rulesetId: 'lotus-legacy',
       mode: 'east',
       seatByPeer: new Map([['peer-1', 1]]),
       createController: (_room, _peerId, onPending) => {
         setPending = onPending
-        return new AiController()
+        return new LotusAiController()
       },
-      createGame: (controllers) => useGame({
+      createGame: (controllers) => useLotusGame({
         remoteControllers: controllers,
         playSound: () => {},
         playSoundAndWait: async () => {},
@@ -735,13 +732,13 @@ describe('startHostGame 无头权威', () => {
   it('客户端亮牌后可按当前代次和局次单次请求补发结算事实', async () => {
     stubWindow()
     const room = createMockVibeRoom(true)
-    const runner = startHostGame<PlayerController>({
+    const runner = startHostGame<LotusController>({
       room,
-      rulesetId: 'lotus-classic',
+      rulesetId: 'lotus-legacy',
       mode: 'east',
       seatByPeer: new Map([['peer-1', 1]]),
-      createController: () => new AiController(),
-      createGame: (controllers) => useGame({
+      createController: () => new LotusAiController(),
+      createGame: (controllers) => useLotusGame({
         remoteControllers: controllers,
         playSound: () => {},
         playSoundAndWait: async () => {},
@@ -786,13 +783,13 @@ describe('startHostGame 无头权威', () => {
   it('胡牌开始时只按状态变化广播一次特效，不按时间重发且不泄露暗牌', async () => {
     stubWindow()
     const room = createMockVibeRoom(true)
-    const runner = startHostGame<PlayerController>({
+    const runner = startHostGame<LotusController>({
       room,
-      rulesetId: 'lotus-classic',
+      rulesetId: 'lotus-legacy',
       mode: 'east',
       seatByPeer: new Map([['peer-1', 1]]),
-      createController: () => new AiController(),
-      createGame: (controllers) => useGame({
+      createController: () => new LotusAiController(),
+      createGame: (controllers) => useLotusGame({
         remoteControllers: controllers,
         playSound: () => {},
         playSoundAndWait: async () => {},

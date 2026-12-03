@@ -5,6 +5,7 @@ import { matchingCount } from '../../core/rules/rules'
 type RequestState = Pick<RemoteGameState,
   | 'phase' | 'currentPlayer' | 'userDrewThisTurn' | 'actionPrompt'
   | 'turnSeconds' | 'autoPlay' | 'turnCanHu' | 'turnCanWindKong'
+  | 'turnCanGreenDraw' | 'turnCanPaofeng' | 'turnCanRollDice' | 'turnCanStraightKong'
   | 'players' | 'selectedIndex' | 'round'
 >
 
@@ -94,6 +95,10 @@ export function createRequestCoordinator({
       state.userDrewThisTurn.value = !message.ctx.skipDraw
       state.turnCanHu.value = message.ctx.canHu ?? false
       state.turnCanWindKong.value = message.ctx.canWindKong ?? false
+      state.turnCanGreenDraw.value = message.ctx.canGreenDraw ?? false
+      state.turnCanPaofeng.value = message.ctx.canPaofeng ?? false
+      state.turnCanRollDice.value = message.ctx.canRollDice ?? false
+      state.turnCanStraightKong.value = message.ctx.canStraightKong ?? false
       state.actionPrompt.value = null
       state.selectedIndex.value = -1
       // 同步本家手牌（含刚摸的牌）：房主在等待响应期间暂停快照广播，手牌只能由 turn_request 带入。
@@ -118,6 +123,10 @@ export function createRequestCoordinator({
     if (message.kind === 'claim_request') {
       state.turnCanHu.value = false
       state.turnCanWindKong.value = false
+      state.turnCanGreenDraw.value = false
+      state.turnCanPaofeng.value = false
+      state.turnCanRollDice.value = false
+      state.turnCanStraightKong.value = false
       state.actionPrompt.value = {
         type: 'claim',
         tile: message.ctx.tile,
@@ -148,6 +157,10 @@ export function createRequestCoordinator({
     state.phase.value = 'prompt'
     state.turnCanHu.value = false
     state.turnCanWindKong.value = false
+    state.turnCanGreenDraw.value = false
+    state.turnCanPaofeng.value = false
+    state.turnCanRollDice.value = false
+    state.turnCanStraightKong.value = false
     announce('可抢杠胡', 'red')
     startCountdown(() => {
       if (state.actionPrompt.value?.type === 'rob') actions.pass()
@@ -250,6 +263,10 @@ export function createRequestCoordinator({
       state.actionPrompt.value = null
       state.turnCanHu.value = false
       state.turnCanWindKong.value = false
+      state.turnCanGreenDraw.value = false
+      state.turnCanPaofeng.value = false
+      state.turnCanRollDice.value = false
+      state.turnCanStraightKong.value = false
       state.userDrewThisTurn.value = false
       state.selectedIndex.value = -1
     }

@@ -17,7 +17,7 @@ function makeState() {
     aiSeats: ref<PublicAiSeat[]>([]),
     sessionStatus: ref('idle'),
     sessionError: ref(''),
-    rulesetId: ref<'lotus-classic' | 'lotus-legacy'>('lotus-classic'),
+    rulesetId: ref<'congyang' | 'lotus-legacy'>('congyang'),
     matchType: ref<'east' | 'hanchan'>('east'),
     isHost: ref(false),
     tableThemeName: ref<'jade' | 'happyMahjong' | 'rosewood' | 'llm' | 'llmAnime'>('jade'),
@@ -95,7 +95,7 @@ describe('vibeRoomSession', () => {
       loadSavedRoom: () => null,
     })
 
-    await session.createRoom('east', 4, 'lotus-classic', 'llm')
+    await session.createRoom('east', 4, 'congyang', 'llm')
 
     expect(state.isHost.value).toBe(true)
     expect(state.tableThemeName.value).toBe('llm')

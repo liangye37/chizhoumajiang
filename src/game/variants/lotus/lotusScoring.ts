@@ -1,11 +1,17 @@
-// 「莲花麻将」结算：杠分与胡牌收付。杠分表与现行广麻相同（加杠 +3B / 明杠 +1B /
-// 暗杠 +6B / 风杠 +6B，B=100），直接复用 rules.applyKongScore；胡牌按 lotusRules 的
-// 收付表结算（未胡三家都要支付，庄家双倍，点炮者双倍）。
-import type { GamePlayer } from '../../core/contracts/types'
-import { applyKongScore } from '../../core/rules/rules'
+// 枞阳有钻麻将结算：杠牌不即时收取积分（仅在胡牌时按明/补杠 +1 倍、暗杠 +2 倍计入最终得分）；
+// 胡牌按 lotusRules 的收付表结算（未胡三家都要支付，庄家双倍，点炮者双倍）。
+import type { GamePlayer, ScoreDelta } from '../../core/contracts/types'
 import type { WinSettlement } from './lotusRules'
 
-export { applyKongScore }
+/** 杠牌不即时收付积分，返回空变更列表；最终得分加倍在胡牌结算（scoreFan）中计算。 */
+export function applyKongScore(
+  _players: GamePlayer[],
+  _kongPlayerIndex: number,
+  _type: 'discard' | 'concealed' | 'added',
+  _fromIndex: number | null = null,
+): ScoreDelta[] {
+  return []
+}
 
 /**
  * 按收付表向未胡三家收款并计入赢家。

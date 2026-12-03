@@ -1,8 +1,7 @@
-// 「莲花麻将」杠执行：暗杠 / 风杠（乱风杠）/ 加杠，杠分即时结算。
+// 杠执行：暗杠 / 风杠 / 加杠，不即时收取积分（胡牌时计入最终得分加倍）。
 // 明杠（直杠）与碰复用 core/rules/actions 的 performDiscardGang / performPeng。
 import type { ScoreDelta, TableActionType, TileType } from '../../core/contracts/types'
 import { PACE_MS } from '../../core/local/localGameConfig'
-import { applyKongScore } from './lotusScoring'
 import type { LotusGameState } from './lotusState'
 import { createKongActionExecutor } from '../../shared/runtime/kongActionExecutor'
 import { sortTilesWithJokers } from '../../core/rules/tiles'

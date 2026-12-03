@@ -1,5 +1,5 @@
-// 血流对局的 AI 分析记录：数据模型。
-// 设计见 docs/blood-flow/design/replay-ai-analysis-recording.md（下称"方案"）。
+// 对局的 AI 分析记录：数据模型。
+// 设计见 docs/replay-implementation-plan.md（下称"方案"）。
 //
 // 方案的核心约定（写在这里是为了让实现不容易走偏）：
 // - 只旁路采集**当时已有**的信息：不额外调用模型、不在出牌路径上跑反事实搜索、不为凑齐表格新增在线计算（§1）。
@@ -245,7 +245,7 @@ export interface AnalysisLlmAttempt {
 
 // ─────────────────────────────── §5 结构化计分流水 ───────────────────────────────
 
-/** 复用血流权威账本：每次结算引用保存一次，不在每个决策重复复制（§5）。 */
+/** 复用权威账本：每次结算引用保存一次，不在每个决策重复复制（§5）。 */
 export interface AnalysisSettlement {
   id: string
   roundIndex: number
@@ -286,7 +286,7 @@ export interface AnalysisReproduction {
   /**
    * **环状牌墙（136 张，牌码）**：翻精癞子（`lotus-legacy`）的**重跑起点**。
    *
-   * 与血流的 `initialWall` **不是一回事**：血流那是"发牌后剩余的物理牌墙"（约 81 张，且已按
+   * 与 `initialWall` **不是一回事**：那是"发牌后剩余的物理牌墙"（约 81 张，且已按
    * 开牌断点重排为摸牌顺序）；翻精癞子的引擎吃的开局参数是**未翻精、未发牌、未重排的环状牌墙**
    * （`lotusOpening.start` 的 `startOptions.initialWall`）。翻精方位、精牌、开牌断点、发牌顺序
    * 全部由"牌墙 + 庄家 + 两颗骰子"确定性地推出来（`resolveFlip` / `resolveOpeningStack` /
@@ -303,7 +303,7 @@ export interface AnalysisReproduction {
    */
   postDealHands?: string[][]
   /**
-   * 这份复现数据属于哪个玩法（翻精癞子写 `lotus-legacy`；血流不写此字段）。
+   * 这份复现数据属于哪个玩法（翻钻癞子写 `lotus-legacy`；环状牌墙以外的口径不写此字段）。
    * 读取侧据此选校验器：两个玩法的重跑起点不同（环状牌墙 vs 发牌后牌墙），判据不能共用一套。
    */
   variant?: string

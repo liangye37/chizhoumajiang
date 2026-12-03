@@ -13,7 +13,7 @@ import { reproductionDeficiencies, isRingWallReproduction } from './reproduction
 //    记录里没带这一项 ⇒ `checked: false`（**不默认放行**）；
 // 3. 权威动作日志（§2.2）：与 `AnalysisCommandEntry` 同型、`windowId` 齐全、载荷（下标/组合/碰后弃牌）
 //    一个都不许漏 —— 漏了重跑就会分叉；
-// 4. 向后兼容（§3.1）：没有新字段的旧记录（血流口径）仍然读得动，不报"翻精癞子缺字段"。
+// 4. 向后兼容（§3.1）：没有新字段的旧记录（发牌后牌墙口径）仍然读得动，不报"翻精癞子缺字段"。
 // 真正"重跑一局"的驱动器在 `reproduceLotusLegacy.ts`，只能在浏览器夹具里跑（§3.5），见 e2e。
 
 /** 一副合格的环状牌墙（真实建墙函数），用于口径断言。 */
@@ -156,11 +156,11 @@ describe('翻精癞子 P1：权威动作日志形状（§2.2）', () => {
 })
 
 describe('翻精癞子 P1：记录类型向后兼容（§3.1）', () => {
-  it('没有新字段的旧记录（血流口径）仍然读得动，且不按环状牌墙判缺字段', () => {
+  it('没有新字段的旧记录（发牌后牌墙口径）仍然读得动，且不按环状牌墙判缺字段', () => {
     const legacy = { roundIndex: 1, available: true, initialWall: ['m1'], initialHands: [[], [], [], []] }
-    expect(isRingWallReproduction(legacy), '没有 ringWall/variant ⇒ 按血流口径读').toBe(false)
+    expect(isRingWallReproduction(legacy), '没有 ringWall/variant ⇒ 按发牌后牌墙口径读').toBe(false)
     const issues = reproductionDeficiencies(legacy)
-    expect(issues.join(' '), '缺的是血流那套字段，不是"翻精癞子缺 ringWall"').not.toContain('ringWall')
+    expect(issues.join(' '), '缺的是发牌后牌墙那套字段，不是"翻精癞子缺 ringWall"').not.toContain('ringWall')
     expect(issues.join(' ')).toContain('dealer')
   })
 

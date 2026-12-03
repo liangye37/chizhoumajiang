@@ -79,7 +79,7 @@ const resultBanner = computed(() => {
   const head = `${activeRound.roundLabel} · `
 
   if (final.draw) return `${head}荒庄`
-  // 血流一局可能多次胡牌，没有单一赢家：只报「本局结束」，各家胡牌次数由结算帧分数与牌谱体现。
+  // 一局可能没有单一赢家（如流局或多名玩家胡牌）：只报「本局结束」，各家成绩由结算帧分数与牌谱体现。
   if (final.winSeat == null) return `${head}本局结束`
   const winner = props.match.players[final.winSeat]?.name ?? ''
   const kind = replayWinLabel(final.winType)

@@ -90,7 +90,7 @@ export function createRemoteMatchLifecycle({
     state.wall.value = []
     state.wallHeadDrawn.value = 0
     state.wallCount.value = 0
-    state.rulesetId.value = 'lotus-classic'
+    state.rulesetId.value = 'congyang'
     state.secondDice.value = [1, 1]
     state.flipTile.value = null
     state.jokerTiles.value = []

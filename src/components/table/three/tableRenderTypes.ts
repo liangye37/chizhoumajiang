@@ -1,21 +1,10 @@
 import type { DealAnimation, LastDiscard, OpeningStage, WinEffect } from '../../../game/core/contracts/gamePort'
 import type { GamePlayer, TableActionEvent, TileType, WinPresentation } from '../../../game/core/contracts/types'
 import type { TableThemeName } from './tableTheme'
-import type { WinBatch, SourceTileEvent } from '../../../game/variants/lotus/bloodFlow/types'
-import type { WinPileBatch } from './bloodFlowWinPile'
-import type { BloodFlowCue } from '../../../game/variants/lotus/bloodFlow/presentation'
 import type { KongWeatherCue } from '../../../game/core/presentation/kongWeather'
 
 export interface TableProps {
   kongWeather?: readonly KongWeatherCue[]
-  /** 血流胡牌牌堆（盖楼）：实时给完整 WinBatch，回放给按"胡"步累积的结构子集。 */
-  bloodFlowBatches?: readonly WinPileBatch[]
-  bloodFlowCompact?: boolean
-  bloodFlowPresentationKey?: string
-  bloodFlowCue?: BloodFlowCue | null
-  bloodFlowHiddenRecords?: readonly string[]
-  bloodFlowSourceEvent?: SourceTileEvent
-  bloodFlowOwnDraw?: {sourceId:string;x:number;y:number} | null
   /** 当前牌桌主题；切换时只重建 3D 牌桌，不刷新页面。 */
   themeName?: TableThemeName
   players?: GamePlayer[]
@@ -47,6 +36,10 @@ export interface TableProps {
   flipTile?: TileType | null
   /** 翻精所在物理墩（0..67），指示牌在牌山上的位置 */
   flipStack?: number
+  /** 翻钻墩底张是否已被掷色子翻走（true 时移除底层牌背、指示牌落地） */
+  flipBottomTaken?: boolean
+  /** 剩余牌墙各张的物理张位（0..135，2*stack + (1-layer)），存在且与 wall 等长时直接按物理槽渲染 */
+  wallSlots?: number[]
   /** 开启听牌提示时，3D 牌面也将非真钻红中替换为本局钻牌并标「中」 */
   tingHintEnabled?: boolean
 }

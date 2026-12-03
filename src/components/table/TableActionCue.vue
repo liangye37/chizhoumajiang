@@ -30,5 +30,10 @@ const timing = computed(() => props.progress == null ? undefined : {
       { gang: presentation.kind === 'gang', win: presentation.kind === 'win' }]"
     :data-action-type="event.type" :data-action-kind="presentation.kind" :data-action-strength="presentation.strength"
     :style="timing" aria-live="polite"
-  ><span>{{ presentation.label }}</span></div>
+  >
+    <i class="cue-halo" aria-hidden="true"></i>
+    <i class="cue-ring" aria-hidden="true"></i>
+    <i class="cue-slash" aria-hidden="true"></i>
+    <span>{{ presentation.label }}</span>
+  </div>
 </template>

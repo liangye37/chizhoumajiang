@@ -145,7 +145,7 @@ export function createRemoteRoomLifecycle({
     getRoom: (roomId) => api.getRoom(roomId),
     applyRoom(info) {
       state.matchType.value = info.mode
-      state.rulesetId.value = info.rulesetId ?? 'lotus-classic'
+      state.rulesetId.value = info.rulesetId ?? 'congyang'
       state.roomSeats.value = info.seats ?? []
       state.reservedSeats.value = info.reservedSeats ?? []
       state.creatorSeat.value = info.creatorSeat ?? null
@@ -190,7 +190,7 @@ export function createRemoteRoomLifecycle({
   async function enterRoom(id: string, name: string, mode: MatchType, code: string) {
     state.roomId.value = id
     state.matchType.value = mode
-    state.rulesetId.value = state.rulesetId.value || 'lotus-classic'
+    state.rulesetId.value = state.rulesetId.value || 'congyang'
     state.nickname.value = name
     state.rejoinCode.value = code
     state.mySeat.value = -1
@@ -212,7 +212,7 @@ export function createRemoteRoomLifecycle({
     state.nickname.value = session.nickname
     state.playerId.value = session.playerId || state.playerId.value
     state.matchType.value = session.mode || 'east'
-    state.rulesetId.value = session.rulesetId || 'lotus-classic'
+    state.rulesetId.value = session.rulesetId || 'congyang'
     state.phase.value = 'lobby'
     state.matchFinished.value = false
     state.players.splice(0, state.players.length)
@@ -227,7 +227,7 @@ export function createRemoteRoomLifecycle({
     state.sessionStatus.value = 'creating'
     try {
       const info = await api.createRoom(mode, capacity, state.playerId.value, rulesetId, llmEnabled)
-      state.rulesetId.value = info.rulesetId ?? 'lotus-classic'
+      state.rulesetId.value = info.rulesetId ?? 'congyang'
       state.isCreator.value = true
       state.roomTimeLimit.value = info.timeLimitSeconds ?? null
       state.llmEnabled.value = info.llmEnabled === true
@@ -257,7 +257,7 @@ export function createRemoteRoomLifecycle({
         info.mode,
         joined.rejoinCode,
       )
-    state.rulesetId.value = info.rulesetId ?? 'lotus-classic'
+    state.rulesetId.value = info.rulesetId ?? 'congyang'
     } catch (error) {
       state.sessionError.value = readableError(error, '加入房间失败')
       state.sessionStatus.value = 'idle'

@@ -85,7 +85,7 @@ describe('llmAnime character contract', () => {
     expect(becomesY.test('这一局，自摸成局。')).toBe(true)
   })
 
-  it('血流高频动作键按序号在两个变体间轮换，其余键不变', () => {
+  it('高频动作键按序号在两个变体间轮换，其余键不变', () => {
     expect(animeWinActionVoiceKey('hu', 0)).toBe('hu')
     expect(animeWinActionVoiceKey('hu', 1)).toBe('hu-2')
     expect(animeWinActionVoiceKey('hu', 2)).toBe('hu')

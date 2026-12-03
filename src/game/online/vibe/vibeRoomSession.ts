@@ -87,7 +87,7 @@ export function createVibeRoomSession({ state, onStart, onClosed, onSeatToken, l
     state.sessionError.value = ''
     state.sessionStatus.value = 'creating'
     try {
-      const effectiveRuleset: 'lotus-classic' | 'lotus-legacy' | 'lotus-blood-flow' =
+      const effectiveRuleset: 'congyang' | 'lotus-legacy' =
         rulesetId === 'congyang' ? 'lotus-legacy' : rulesetId
       const created = await createVibeRoom({ mode, rulesetId: effectiveRuleset, capacity, tableThemeName })
       room = created
@@ -158,9 +158,9 @@ export function createVibeRoomSession({ state, onStart, onClosed, onSeatToken, l
         state.isHost.value = true
         state.mySeat.value = 0
         const mode = meta?.mode === 'east' || meta?.mode === 'hanchan' ? meta.mode : 'east'
-        const ruleset = meta?.rulesetId === 'lotus-classic' || meta?.rulesetId === 'lotus-legacy' || meta?.rulesetId === 'lotus-blood-flow'
+        const ruleset = meta?.rulesetId === 'congyang' || meta?.rulesetId === 'lotus-legacy'
           ? meta.rulesetId
-          : 'lotus-classic'
+          : 'congyang'
         state.matchType.value = mode
         state.rulesetId.value = ruleset
         const tableThemeName = isTableThemeName(meta?.tableThemeName as string) ? meta?.tableThemeName as TableThemeName : 'jade'
@@ -203,7 +203,7 @@ export function createVibeRoomSession({ state, onStart, onClosed, onSeatToken, l
       state.isHost.value = false
       if (meta) {
         if (meta.mode === 'east' || meta.mode === 'hanchan') state.matchType.value = meta.mode
-        if (meta.rulesetId === 'lotus-classic' || meta.rulesetId === 'lotus-legacy' || meta.rulesetId === 'lotus-blood-flow') state.rulesetId.value = meta.rulesetId
+        if (meta.rulesetId === 'congyang' || meta.rulesetId === 'lotus-legacy') state.rulesetId.value = meta.rulesetId
         if (isTableThemeName(meta.tableThemeName as string)) state.tableThemeName.value = meta.tableThemeName as TableThemeName
       }
       clientLobby = createClientLobby({

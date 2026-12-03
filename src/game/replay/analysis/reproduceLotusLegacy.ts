@@ -6,7 +6,7 @@
 // 因此本模块由夹具页面（`tests/e2e/fixtures/analysis-lotus-legacy.ts`）调用：
 // 它自己**不碰分析区、不落任何记录** —— 装进去的录制器只是观测桩（拿重跑自己的窗口与合法动作）。
 //
-// 五条不许含糊的原则（与血流 `replayReproduction.ts` 同口径）：
+// 五条不许含糊的原则（与环状牌墙口径的重跑校验器同口径）：
 // 1. **交叉校验**：先用 `ringWall + dice + dealer` 重新发牌，与记录里的 `postDealHands`
 //    与翻精读数比对。不一致就直接报「发牌算法变了或记录与引擎不一致」并**停止** —— 否则
 //    只是拿另一副牌跑了一遍，却会得出"复现成功/失败"的错误结论（§3.3）。
@@ -76,7 +76,7 @@ export interface LotusReplayResult {
     /**
      * 记录里**不是命令口径**的条目数（`expire` 靠超时推进 / `auto` 自动推进）。
      *
-     * 这两个口径是**血流权威端**的概念（`expireEntry`、`useBloodFlowGame` 的 `resolution:'auto'`）；
+     * 这两个口径是**权威端超时推进**的概念（`resolution:'expire' / 'auto'`）；
      * 翻精癞子没有靠超时推进的窗口，因此本校验器**不重放**它们，但**也绝不静默丢掉** ——
      * 计入这里并在有任何一条时直接判不通过（"不许跳过命令"）。
      */
@@ -114,12 +114,12 @@ function windowNumberOf(windowId: string | undefined): number {
 
 /**
  * 只有翻精癞子的记录能被这个校验器处理：两个玩法的重跑起点不同（环状牌墙 vs 发牌后牌墙），
- * 拿血流记录硬套会重跑出另一副牌。认不出来就如实报"不适用"，不猜。
+ * 拿别的玩法的记录硬套会重跑出另一副牌。认不出来就如实报"不适用"，不猜。
  */
 function variantMismatchReason(record: AnalysisReproduction): string | null {
   const looksLotus = record.variant === 'lotus-legacy' || Array.isArray(record.ringWall)
   if (looksLotus) return null
-  return `这份复现数据不是翻精癞子的口径（variant=${record.variant ?? '（未标）'}、ringWall=${record.ringWall ? '有' : '无'}）：本校验器只认环状牌墙口径，不硬套血流的判据`
+  return `这份复现数据不是翻精癞子的口径（variant=${record.variant ?? '（未标）'}、ringWall=${record.ringWall ? '有' : '无'}）：本校验器只认环状牌墙口径，不硬套别的玩法的判据`
 }
 
 export async function replayLotusLegacyRound(input: LotusReplayInput): Promise<LotusReplayResult> {
@@ -137,7 +137,7 @@ export async function replayLotusLegacyRound(input: LotusReplayInput): Promise<L
   let withoutWindowId = 0
   for (const entry of input.commands) {
     if (entry.resolution !== undefined && entry.resolution !== 'command') {
-      // `expire`/`auto` 是血流权威端的推进口径，本玩法没有这类窗口 ⇒ 不重放、也不静默丢。
+      // `expire`/`auto` 是权威端超时推进的口径，本玩法没有这类窗口 ⇒ 不重放、也不静默丢。
       nonCommandEntries += 1
       nonCommandResolutions.add(String(entry.resolution))
       continue
@@ -366,6 +366,10 @@ export async function replayLotusLegacyRound(input: LotusReplayInput): Promise<L
           case 'added-kong': return { kind: 'added-kong', meldIndex: entry.meldIndex ?? -1 }
           case 'concealed-kong': return { kind: 'concealed-kong', tile: entry.tile as TileType }
           case 'wind-kong': return { kind: 'wind-kong' }
+          case 'green-draw': return { kind: 'green-draw' }
+          case 'paofeng': return { kind: 'paofeng' }
+          case 'roll-dice': return { kind: 'roll-dice' }
+          case 'straight-kong': return { kind: 'straight-kong' }
           case 'win': return { kind: 'win' }
           default: {
             stop(`第 ${taken.window} 个窗口的记录 kind=${entry.kind} 不是摸牌回合的动作：命令与当时的窗口对不上`)

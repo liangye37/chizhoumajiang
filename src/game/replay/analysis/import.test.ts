@@ -13,7 +13,7 @@ import type { AnalysisBlockPart } from './codec'
 // 导出 → 删库 → 导入 → 记录与配置都回来（引用闭合），且不完整包仍标 partial。
 
 const match: ReplayMatch = {
-  id: 'm-1', schemaVersion: REPLAY_SCHEMA_VERSION, rulesetId: 'lotus-blood-flow', rulesetName: '莲花麻将·血流',
+  id: 'm-1', schemaVersion: REPLAY_SCHEMA_VERSION, rulesetId: 'lotus-classic', rulesetName: '池州麻将',
   matchType: 'east', matchName: '东风场', gameMode: 'local', themeName: 'jade',
   players: [
     { seat: 0, name: 'P0', avatar: '', score: 1000, rank: 1 },
@@ -151,6 +151,6 @@ describe('分析包导入（§9.2、§9.3、§10.7）', () => {
   })
 
   it('文件名与牌谱导出可区分（analysis- 前缀）', () => {
-    expect(analysisExportFilename(match, 1_700_000_200_000)).toMatch(/^analysis-lotus-blood-flow-/)
+    expect(analysisExportFilename(match, 1_700_000_200_000)).toMatch(/^analysis-lotus-classic-/)
   })
 })

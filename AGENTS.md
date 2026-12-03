@@ -15,18 +15,13 @@
 
 ## 单主分支开发（2026-10-24 起）
 
-`master` 是唯一主开发分支，同时维护独立站 WebSocket 后端和 VibeHub P2P 联机实现，按部署域名选择。
+`master` 是唯一主开发分支。联机统一采用自托管中继 / 局域网信令（`selfHost`，如 Cloudflare Workers 中继 `relay.liangye.asia` 或本地 `lan-server.mjs`）；外部 VibeHub 平台 SDK 与部署链路已移除。
 
-- UI、规则、牌桌、AI、素材、登录、房间、传输与重连均直接在 `master` 修改、验证和提交。
-- 游戏节奏、主题、素材、默认行为和单机分析记录以合并前的 `master` 为基础；只移入联机必需扩展。
-- 不再运行 `pnpm sync:vibehub`，不再维护 keep/master-only 清单，也不再进行分支间反向移植。
-- `vibehub` 及其现有工作树仅保留为历史参考；不要在那里继续开发或同步覆盖 master。
-- `guoguo-labs.online` 及其子域名使用 `src/game/online/ws/useWsOnline.ts`，沿用原 REST/WebSocket 房间服务；WS 协议、会话与编排隔离在 `online/ws/`，不能与 P2P 同名模块混用。
-- VibeHub 平台使用 `src/game/online/useVibeRemoteGame.ts`；血流 P2P 房间为 `src/game/online/vibe/bloodFlowRoom.ts`，经典玩法由 `online/host/` 驱动房主权威。独立站不得初始化 VibeHub，也不能把 WakuDemo 会话当成 VibeHub 登录。
-- 后端选择集中在 `src/game/online/backend.ts`。本地真实 WS 验收用 `E2E_WS=1`，对应 `VITE_ONLINE_BACKEND=ws`；默认本地仍使用 VibeHub mock。
-- `backend/` 仍是独立仓库，提供原房间服务及 TTS/LLM 网关；两套前端共用牌桌、规则、素材和本地引擎，不恢复双分支同步。
-- 独立站 `guoguo-labs.online` 及其子域名的 WakuDemo 账号登录位于 `src/account/wakudemo/`，与房间传输无关，必须保留；VibeHub 平台继续使用 SDK 登录。
-- 开发、验证与部署流程见 `docs/branch-sync-workflow.md`（原链接保留，内容已更新为单主分支流程）。
+- UI、规则、牌桌、AI、素材、房间、传输与重连均直接在 `master` 修改、验证和提交。
+- 联机房主权威由 `src/game/online/useVibeRemoteGame.ts` + `online/host/` + `online/transport/selfHost/` 驱动；本地 dev 默认使用 `mockVibeHub`（BroadcastChannel）方便双窗口联调与单测。
+- `guoguo-labs.online` 及其子域名使用 `src/game/online/ws/useWsOnline.ts`，沿用原 REST/WebSocket 房间服务；WS 协议、会话与编排隔离在 `online/ws/`。
+- `backend/` 仍是独立仓库，提供原房间服务及 TTS/LLM 网关。
+- 独立站 `guoguo-labs.online` 及其子域名的 WakuDemo 账号登录位于 `src/account/wakudemo/`，与房间传输无关，必须保留。
 
 ## 后端仓库
 
@@ -34,20 +29,10 @@
 
 ## 测试
 
-- 前端：`pnpm test`（vitest，`src` 下）
+- 前端：`npm test` / `pnpm test`（vitest，`src` 下）
+- 自托管中继联机：`E2E_SELFHOST=1` 下运行 `tests/e2e/selfhost-*.spec.ts`。
 - 原后端联机：`E2E_WS=1` 下运行 `tests/e2e/ws-online.spec.ts`；Playwright 启动仅监听本机、使用独立临时 SQLite 的测试后端，不使用开发者真实数据库。
 - 后端：`backend/.venv/Scripts/python.exe -m pytest tests -q`（在 `backend/` 目录内）
-
-### 联机（P2P）问题一律线上验收（2026-09-10 决定）
-
-本地 `mockVibeHub` **不具备 VibeHub SDK 的真实环境**，因此它只用于**确定性逻辑/流程**断言，不再为它维护联机行为断言：
-
-- 它能覆盖：承诺洗牌与权威 worker（`tests/e2e/blood-flow.room.spec.ts`）、大厅/主题/刷新恢复（`blood-flow.lobby.spec.ts`）、协议与 replica 逻辑（`src/game/variants/lotus/bloodFlow/network/network.test.ts`）。
-- **它覆盖不了**（实测四类线上缺陷全部无法本地复现）：单包超限导致的静默发送失败、分片在直连 SDK 的订阅者处被丢弃、对端 peer id 漂移、收帧饥饿与失联判定。原因是 mock 在进程内投递、无大小上限与加密、peer id 恒定、无 WebRTC/中继抖动。
-- 因此联机行为（房间面板/roster、传输、断线恢复、结算同步）统一在**线上部署**验收：`vibehubcli`（`vibehub-windows-x64.exe update --slug B5AJupT1 --dir dist`）更新后，设置 `E2E_ONLINE=1`、`E2E_SKIP_WEBSERVER=1` 后，用 `tmp/online_test` 的两个账号跑 `tests/e2e/online-two-accounts-two-east-matches.spec.ts` 里的血流用例（2 真人 + 2 普通机器人 / 2 真人 + 2 大模型机器人），取证落 `tmp/bf-online-evidence/`。
-- **触发条件（2026-09-12 收敛）**：改动触及 P2P 传输 / 房间 / roster / 重连 / 结算同步时**必须**上线跑两场；日常 AI、规则、UI 改动以本地全量测试 + 单机 e2e 为准，不必每次上线。
-- **本地跑真 SDK 不可行（2026-09-12 实测，两条路都不通）**：① 匿名进房被 SDK 拒绝（room/信令接口一律要求登录凭证，服务端 `POST /api/sdk/rooms` 无条件 401，文档里的"匿名"只指中继节点贡献）；② 本地真实登录也失败（本地伪装域名不受信任）。`VITE_VIBE_REAL=1` 开关与 vite 平台 API 代理保留为验证痕迹（默认关闭、仅影响 dev）；`mockVibeHub` 保留为本地默认联调环境，本地不存在可用的真实 P2P 环境。
-- 依据与逐项记录见 `docs/vibehub-adaptation-checklist.md` 的「线上整场验收结果」与「联机验收策略」两节。
 
 ## 长任务轮询（避免触发上游循环拦截）
 

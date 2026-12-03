@@ -9,7 +9,7 @@ interface ContinueCountdownSources {
   matchFinished: Ref<boolean>
   waitingNextRound: Ref<boolean>
   continueRound: () => void
-  /** 本倒计时是否由当前玩法接管；血流用自己的结算面板倒计时（按演出播完起算），
+  /** 本倒计时是否由当前玩法接管；玩法自带的结算面板倒计时（按演出播完起算）时，
    *  必须关掉这一份，否则隐藏的 10s 会在演出未播完时抢先回执（「没到 0 就进下一局」）。 */
   enabled?: Ref<boolean>
 }

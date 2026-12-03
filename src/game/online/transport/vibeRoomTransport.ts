@@ -41,7 +41,7 @@ function scorePeer(peer: VibeHubSDK.PeerInfo): number {
 
 /**
  * 大包分片：VibeHub SDK 对单条消息的大小有隐含上限，超限时它的可靠发送链会静默失败
- * （只打一条 `[VibeHub] 联机消息加密失败: 消息未发送` 警告）。血流结算帧是全场最大的一帧，
+ * （只打一条 `[VibeHub] 联机消息加密失败: 消息未发送` 警告）。终局结算帧是全场最大的一帧，
  * 实测正是它发不出去 → 客机长期收不到帧 → 判「房主无法恢复」中断整场（2026-09-10 线上验收）。
  * 这里在应用层把超限消息切成若干块发送，接收端按 index 重组（字节级拼接后再解码，
  * 避免多字节字符被切在块边界上损坏）。
@@ -136,7 +136,7 @@ function sanitizeForWire(message: object): Record<string, unknown> | null {
 
 /**
  * 所有 P2P 业务发送的统一出口：净化 + 超限分片。
- * 注意：血流房间的 authority 定向发送（结算帧最常从这里发出）此前直接 `room.send(packet, peer)`，
+ * 注意：房主 authority 的定向发送（结算帧最常从这里发出）此前直接 `room.send(packet, peer)`，
  * 绕过了分片层 → 终局帧静默丢失 → 客机判「房主无法恢复」整场中断（2026-09-10 线上验收实测）。
  */
 export function sendChunked(room: VibeHubSDK.Room, message: object, to?: string): boolean {
@@ -162,14 +162,14 @@ export function sendChunked(room: VibeHubSDK.Room, message: object, to?: string)
   return true
 }
 
-/** 分片重组缓冲（模块级）：传输层与血流房间**都**直接订阅 SDK 的 room.onMessage，
+/** 分片重组缓冲（模块级）：传输层与房间会话**都**直接订阅 SDK 的 room.onMessage，
  *  两侧都必须能拿到重组结果，因此缓冲与结果缓存放在模块作用域。 */
 const assemblies = new Map<string, { total: number; parts: Map<number, Uint8Array>; at: number }>()
 const completedChunks = new Map<string, { value: unknown; at: number }>()
 
 /**
  * 幂等拆包：非分片消息原样返回；分片未集齐返回 null；集齐（或已被另一侧重组过）返回重组结果。
- * 两个订阅者（传输层、血流房间）先后调用都能拿到同一个对象。
+ * 两个订阅者（传输层、房间会话）先后调用都能拿到同一个对象。
  */
 export function unwrapChunk(message: unknown): unknown | null {
   const chunk = message as Partial<ChunkMail> | null

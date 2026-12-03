@@ -52,7 +52,7 @@ describe('remoteLobbyController', () => {
     controller.createRoom()
     expect(actions.createRoom).not.toHaveBeenCalled()
     runPending()
-    expect(actions.createRoom).toHaveBeenCalledWith('hanchan', 4, 'lotus-classic', false)
+    expect(actions.createRoom).toHaveBeenCalledWith('hanchan', 4, 'congyang', false)
   })
 
   it('uses the explicit remote LLM switch and never reads the local single-player settings', () => {
@@ -60,7 +60,7 @@ describe('remoteLobbyController', () => {
     controller.nicknameInput.value = '莲花客'
     controller.createRoom(true)
     runPending()
-    expect(actions.createRoom).toHaveBeenCalledWith('hanchan', 4, 'lotus-classic', true)
+    expect(actions.createRoom).toHaveBeenCalledWith('hanchan', 4, 'congyang', true)
   })
 
   it('blocks duplicate leave/close operations while one is in flight', async () => {

@@ -91,17 +91,12 @@ export function createLotusHuman(options: LotusHumanOptions) {
     const user = options.getUser()
     if (!tile || !user) return
     if (humanController.hasPendingTurn()) {
-      const meldIndex = user.melds.findIndex((meld) => meld.type === 'peng' && meld.tile === tile)
-      return meldIndex >= 0
-        ? humanController.resolveAddedKong(meldIndex)
-        : humanController.resolveConcealedKong(tile)
+      return humanController.resolveConcealedKong(tile)
     }
     if (!options.isUserTurn()) return
     state.userDrewThisTurn.value = false
     options.stopCountdown()
-    const meldIndex = user.melds.findIndex((meld) => meld.type === 'peng' && meld.tile === tile)
-    if (meldIndex >= 0) options.turnOrchestrator.requestAddedKong(0, meldIndex, tile)
-    else void options.kong.performConcealedKong(0, tile)
+    void options.kong.performConcealedKong(0, tile)
   }
 
   function userWindKong() {
@@ -112,8 +107,20 @@ export function createLotusHuman(options: LotusHumanOptions) {
     void options.kong.performWindKong(0)
   }
 
+  function userGreenDraw() {
+    if (humanController.hasPendingTurn()) return humanController.resolveGreenDraw()
+  }
+
   function userPaofeng() {
     if (humanController.hasPendingTurn()) return humanController.resolvePaofeng()
+  }
+
+  function userRollDice() {
+    if (humanController.hasPendingTurn()) return humanController.resolveRollDice()
+  }
+
+  function userStraightKong() {
+    if (humanController.hasPendingTurn()) return humanController.resolveStraightKong()
   }
 
   function userChi(_chiIndex = 0) {
@@ -146,6 +153,6 @@ export function createLotusHuman(options: LotusHumanOptions) {
 
   return {
     selectTile, clearUserSelection, userDiscard, userPass, userPeng,
-    userGangFromDiscard, userGang, userWindKong, userPaofeng, userChi, userHu,
+    userGangFromDiscard, userGang, userWindKong, userGreenDraw, userPaofeng, userRollDice, userStraightKong, userChi, userHu,
   }
 }

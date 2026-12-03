@@ -1,4 +1,4 @@
-export type RuleVariant = 'congyang' | 'lotus-classic' | 'lotus-legacy' | 'lotus-blood-flow'
+export type RuleVariant = 'congyang' | 'lotus-legacy'
 
 export interface RuleVariantOption {
   id: RuleVariant
@@ -15,9 +15,9 @@ export const DEFAULT_RULE_VARIANT: RuleVariant = 'congyang'
 export const RULE_VARIANTS: readonly RuleVariantOption[] = [
   {
     id: 'congyang',
-    name: '枞阳有钻麻将',
-    description: '枞阳本地玩法，翻钻癞子，不能吃牌，红中可当三万',
-    highlights: ['翻钻癞子', '不能吃牌', '红中当三万'],
+    name: '池州麻将',
+    description: '池州本地玩法，翻钻癞子，不能吃牌，红中替代钻牌',
+    highlights: ['翻钻癞子', '不能吃牌', '红中替代钻牌'],
     badge: '默认',
     rulesetId: 'congyang',
   },
@@ -28,5 +28,3 @@ export function getRuleVariant(id: RuleVariant) {
   const variant = RULE_VARIANTS.find((item) => item.id === normalized)
   return variant ?? RULE_VARIANTS[0]
 }
-
-export const BLOOD_FLOW_RULE: RuleVariantOption = RULE_VARIANTS[0]

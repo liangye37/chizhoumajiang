@@ -5,7 +5,7 @@ import type { ReplayMatch, ReplayRound } from './types'
 const MATCH: ReplayMatch = {
   id: '3f8a1c2e-9b7d-4e5f-8a10-1234567890ab',
   schemaVersion: 1,
-  rulesetId: 'lotus-classic',
+  rulesetId: 'congyang',
   rulesetName: '莲花广麻',
   matchType: 'east',
   matchName: '东风场',
@@ -84,7 +84,7 @@ describe('牌谱导出', () => {
 
   it('文件名带玩法、本地时间与场次短 id，且跨平台安全', () => {
     const name = replayExportFilename(MATCH, 1_700_000_950_000)
-    expect(name).toMatch(/^replay-lotus-classic-\d{8}-\d{4}-3f8a1c2e\.json$/)
+    expect(name).toMatch(/^replay-congyang-\d{8}-\d{4}-3f8a1c2e\.json$/)
     expect(name).not.toMatch(/[\s:/\\?*"<>|]/)
   })
 

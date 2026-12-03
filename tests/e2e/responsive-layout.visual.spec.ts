@@ -248,9 +248,6 @@ test('568×320 菜单/规则与 667×375 翻精面板均钳制在安全区', asy
 
   await page.getByRole('button', { name: '关闭规则' }).click()
   await page.setViewportSize({ width: 667, height: 375 })
-  await page.getByRole('button', { name: /玩法 莲花广麻/ }).click()
-  await page.getByRole('button', { name: /莲花麻将 翻精癞子/ }).click()
-  await page.getByRole('button', { name: '确定', exact: true }).click()
   await page.getByRole('button', { name: /开始东风场/ }).click()
   await expect(page.locator('.flip-indicator')).toBeVisible({ timeout: 30_000 })
   const overlapArea = await page.evaluate(() => {

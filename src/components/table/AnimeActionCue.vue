@@ -71,6 +71,7 @@ function onPortraitError(event: Event) {
     :style="cueStyle"
   >
     <div class="anime-action-burst" aria-hidden="true"></div>
+    <div class="anime-action-ring" aria-hidden="true"></div>
     <img
       :src="artworkSrc"
       :class="{ 'dedicated-action-art': usesDedicatedArt, 'base-q-avatar': !usesDedicatedArt }"
@@ -112,14 +113,42 @@ function onPortraitError(event: Event) {
 .anime-action-burst {
   position: absolute;
   z-index: -1;
-  inset: -18% -24%;
-  opacity: .66;
+  inset: -20% -26%;
+  opacity: .74;
   border: 0;
   background:
-    radial-gradient(circle at 42% 54%, color-mix(in srgb, var(--anime-accent, #9e5148) 46%, transparent) 0 3%, transparent 32%),
-    conic-gradient(from 12deg at 42% 54%, transparent 0 9%, rgba(133, 224, 241, .42) 10% 11%, transparent 12% 29%, rgba(235, 142, 167, .38) 30% 31%, transparent 32% 100%);
-  -webkit-mask-image: radial-gradient(circle at 42% 54%, #000 0 18%, rgba(0,0,0,.72) 35%, transparent 70%);
-  mask-image: radial-gradient(circle at 42% 54%, #000 0 18%, rgba(0,0,0,.72) 35%, transparent 70%);
+    radial-gradient(circle at 42% 54%, color-mix(in srgb, var(--anime-accent, #9e5148) 54%, transparent) 0 8%, transparent 38%),
+    conic-gradient(from 12deg at 42% 54%, transparent 0 8%, rgba(133, 224, 241, .52) 9.5% 11.5%, transparent 13% 28%, rgba(255, 198, 118, .48) 29.5% 31.5%, transparent 33% 58%, rgba(235, 142, 167, .44) 59.5% 61.5%, transparent 63% 100%);
+  -webkit-mask-image: radial-gradient(circle at 42% 54%, #000 0 20%, rgba(0,0,0,.78) 38%, transparent 72%);
+  mask-image: radial-gradient(circle at 42% 54%, #000 0 20%, rgba(0,0,0,.78) 38%, transparent 72%);
+}
+.anime-action-ring {
+  position: absolute;
+  z-index: -1;
+  left: 14%;
+  top: 12%;
+  width: 72%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  opacity: 0;
+  pointer-events: none;
+}
+.anime-action-gang .anime-action-ring {
+  border-color: rgba(125, 226, 255, .86);
+  box-shadow: 0 0 18px rgba(56, 189, 248, .52), inset 0 0 12px rgba(125, 226, 255, .36);
+  @media (prefers-reduced-motion: no-preference) {
+    animation: anime-cue-shockwave .56s cubic-bezier(.16, .84, .26, 1) forwards;
+  }
+}
+.anime-action-hu .anime-action-ring,
+.anime-action-zimo .anime-action-ring,
+.anime-action-qiangganghu .anime-action-ring {
+  border-color: rgba(255, 214, 122, .92);
+  box-shadow: 0 0 24px rgba(255, 108, 82, .62), inset 0 0 14px rgba(255, 214, 122, .45);
+  @media (prefers-reduced-motion: no-preference) {
+    animation: anime-cue-shockwave .74s cubic-bezier(.14, .86, .24, 1) forwards;
+  }
 }
 .anime-action-cue img.base-q-avatar {
   position: absolute;
@@ -195,9 +224,14 @@ function onPortraitError(event: Event) {
   to { opacity: 1; scale: 1; filter: blur(0) drop-shadow(3px 5px 0 rgba(45,36,28,.26)); }
 }
 @keyframes anime-win-cue-serial {
-  0% { opacity: 0; scale: .82; filter: blur(2px) drop-shadow(3px 5px 0 rgba(45,36,28,.26)); }
-  16%, 74% { opacity: 1; scale: 1; filter: blur(0) drop-shadow(3px 5px 0 rgba(45,36,28,.26)); }
+  0% { opacity: 0; scale: .78; filter: blur(2px) drop-shadow(3px 5px 0 rgba(45,36,28,.26)); }
+  14% { opacity: 1; scale: 1.06; filter: blur(0) drop-shadow(0 8px 18px rgba(255, 180, 92, .38)); }
+  26%, 76% { opacity: 1; scale: 1; filter: blur(0) drop-shadow(3px 5px 0 rgba(45,36,28,.26)); }
   100% { opacity: 0; scale: .96; filter: blur(1px) drop-shadow(3px 5px 0 rgba(45,36,28,.18)); }
+}
+@keyframes anime-cue-shockwave {
+  0% { opacity: .95; scale: .52; }
+  100% { opacity: 0; scale: 1.56; }
 }
 @media (hover: none) and (pointer: coarse) and (orientation: landscape),
        (orientation: landscape) and (max-width: 1024px) and (max-height: 460px) {

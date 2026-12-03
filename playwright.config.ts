@@ -13,9 +13,8 @@ const skipWebServer = process.env.E2E_SKIP_WEBSERVER === '1' || process.env.E2E_
 export default defineConfig({
   testDir: './tests/e2e',
   outputDir: 'test-results/playwright',
-  // 真实线上用例会读取本机账号，不进入普通本地/CI 测试发现。
+  // 自托管中继联机用例需显式设置 E2E_SELFHOST=1 才纳入测试发现。
   testIgnore: [
-    ...(process.env.E2E_ONLINE === '1' ? [] : ['**/online-*.spec.ts']),
     ...(process.env.E2E_SELFHOST === '1' ? [] : ['**/selfhost-*.spec.ts']),
   ],
   fullyParallel: true,

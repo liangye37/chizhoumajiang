@@ -26,6 +26,7 @@ export interface ActionContext {
   players: GamePlayer[]
   currentPlayer: { value: number }
   sortHand?: (hand: TileType[]) => TileType[]
+  scoreKong?: (players: GamePlayer[], kongPlayerIndex: number, type: 'discard' | 'concealed' | 'added', fromIndex?: number | null) => ScoreDelta[]
   showTableAction: (type: TableActionType, actorIndex: number, sourceIndex: number | null, tile: TileType, meldIndex: number) => void
   showScoreFlow: (deltas: ScoreDelta[]) => void
   playSound: (name: string, volume?: number) => void
@@ -62,7 +63,7 @@ export function performDiscardGang(ctx: ActionContext, playerIndex: number, tile
   player.hand = removeMatches(player.hand, tile, 3)
   if (ctx.sortHand) player.hand = ctx.sortHand(player.hand)
   player.melds.push({ type: 'gang', tile, from, tiles: [tile, tile, tile, tile] })
-  const scoreDeltas = applyKongScore(ctx.players, playerIndex, 'discard', from)
+  const scoreDeltas = (ctx.scoreKong ?? applyKongScore)(ctx.players, playerIndex, 'discard', from)
   ctx.currentPlayer.value = playerIndex
   ctx.showTableAction('discard-gang', playerIndex, from, tile, player.melds.length - 1)
   ctx.showScoreFlow(scoreDeltas)

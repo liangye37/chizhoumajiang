@@ -22,7 +22,7 @@ const paymentOf = (request: ReturnType<typeof buildDecisionRequest>['request'], 
 )
 
 describe('LLM 候选的对手风险定价', () => {
-  it('莲花/血流：每个弃牌候选都带风险赔付，嫌疑花色更贵', () => {
+  it('翻钻玩法：每个弃牌候选都带风险赔付，嫌疑花色更贵', () => {
     const { request } = buildDecisionRequest(input('lotus-legacy'))
     const discards = request!.candidates.filter(candidate => candidate.action.kind === 'discard')
     expect(discards.length).toBeGreaterThan(0)

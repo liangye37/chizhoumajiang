@@ -1,6 +1,6 @@
 // 莲花麻将·翻精癞子视角 → 分析模型的纯适配层（方案 §3.1／§3.2／§3.4）。
 //
-// 与血流的差别：翻精癞子没有权威引擎的"窗口"对象，决策窗口由**编排层调用控制器**产生
+// 与其他玩法的差别：翻钻癞子没有权威引擎的"窗口"对象，决策窗口由**编排层调用控制器**产生
 // （`lotusTurnOrchestrator.ts` 的 requestTurn / requestDiscardHu / requestClaim / requestChi /
 // requestRobKong）。因此这一层做两件事：
 //   1. `lotusSeatView` —— 把本机牌桌状态投影成**该座位当时可见的信息**（§10.4 隐私护栏：
@@ -8,19 +8,19 @@
 //   2. 结算折算 —— 把一局的分数变化折成分析区的结算引用（§5）。
 //
 // 约定：**窗口内稳定 ID = `${windowId}/${index}`**（index 是该座位在这个窗口里的动作下标），
-// 与血流同一套语义；因此 windowOpened / chosen / receipt 三处用同一套 ID 对得上。
+// 与其他玩法同一套语义；因此 windowOpened / chosen / receipt 三处用同一套 ID 对得上。
 //
 // 窗口 ID 规则（§3.1 要求"可离线复算"）：`` `${roundId}/window/${counter}` ``，
 // counter 是**本局内第 N 次进入决策**的自增计数（不是时间戳、不是渲染帧号）。
 // 方案 §3.1 的草图写的是 `/turn/…`，但翻精癞子的窗口不止摸牌回合（还有碰杠吃响应与抢杠），
 // 用 `/turn/` 会让响应窗口也挂上"回合"这个名字；这里统一用 `/window/`，
-// 末段仍是单调递增的整数（与血流的 `${roundId}/window/${version}` 同形），
+// 末段仍是单调递增的整数（与 `${roundId}/window/${version}` 同形），
 // 窗口**类型**另外记在 `AnalysisDecision.windowKind` 上 —— §11 的"两侧同编号窗口类型对照"
 // 靠的是这个字段，不是 ID 里的字面量。
 import type { Meld, TileType } from '../../core/contracts/types'
 import type { RuleSet } from '../../core/rules/ruleset'
 import type { ChiMeld } from '../../variants/lotus/lotusRules'
-import { canChi, canWinOnDiscard, matchingCount, windKong } from '../../variants/lotus/lotusRules'
+import { canChi, canUseGreenDraw, canWinOnDiscard, matchingCount, windKong } from '../../variants/lotus/lotusRules'
 import type { LlmDecisionAnswerHookInput, LlmDecisionRequestHookInput } from '../../llm/llmController'
 import { fingerprintOf } from './codec'
 import { actionMatchKey, canonicalTileKey, type LotusActionKeyLike } from './lotusActionKey'
@@ -39,7 +39,7 @@ export type LotusDecisionMethod =
   | 'requestRobKong'
 
 /**
- * 窗口类型（§3.2）。胡与碰/杠/吃都是"弃牌后的响应"，与血流同口径合并成 `claim`；
+ * 窗口类型（§3.2）。胡与碰/杠/吃都是"弃牌后的响应"，同口径合并成 `claim`；
  * 抢杠有独立的等待语义（`pendingKong`），单列 `rob-kong`。
  */
 export function windowKindOfMethod(method: LotusDecisionMethod): AnalysisWindowKind {
@@ -143,6 +143,8 @@ export interface LotusSeatView {
   concealedKongs: TileType[]
   /** 可风杠（东南西北各一）。 */
   windKong: boolean
+  /** 可使用发财从牌尾补摸一张。 */
+  greenDraw?: boolean
   /** 响应窗口：被弃（被抢）的牌与来源；非响应窗口为 undefined。 */
   response?: { tile: TileType; from: number; canPeng: boolean; canGang: boolean; chiOptions: ChiMeld[] }
   /** 别家：**遮蔽后的**公开信息。 */
@@ -226,6 +228,7 @@ export function lotusSeatView(
     addedKongIndexes,
     concealedKongs: [...concealed],
     windKong: windKong(hand, jokers),
+    greenDraw: canUseGreenDraw(hand, jokers),
     ...(response ? { response } : {}),
     // 别家：张数是公开的，牌面一律遮蔽（空数组）。
     others: snapshot.players
@@ -289,6 +292,7 @@ export function seatActionsOf(view: LotusSeatView): LotusActionLike[] {
     }
     for (const tile of view.concealedKongs) options.push({ kind: 'concealed-kong', tile })
     if (view.windKong) options.push({ kind: 'wind-kong' })
+    if (view.greenDraw) options.push({ kind: 'green-draw' })
     view.hand.forEach((tile, handIndex) => options.push({ kind: 'discard', tile, handIndex }))
     return options
   }
@@ -345,7 +349,7 @@ export function chosenIndex(view: LotusSeatView, action: LotusActionLike | null)
 // ─────────────────────────────── LLM 接缝（§4／§5） ───────────────────────────────
 //
 // 为什么放在这个文件里：约定 §1 给 B 的路径只有 `lotusLegacyAdapter.ts(+test)`，
-// 而方案 §1.4 要求每个玩法各有一份「决策接缝」的对应物（血流那份是 `decisionSink.ts`）。
+// 而方案 §1.4 要求每个玩法各有一份「决策接缝」的对应物。
 // 于是接缝与投影放在同一模块，分节隔开：`lotusSeatView` 及以上是**纯函数**，以下是**有副作用的接缝**。
 
 /** 钩子上报的动作是 `unknown`：只读我们认得的字段，认不出来就返回 null（不猜）。 */
@@ -368,7 +372,7 @@ export function analysisActionLikeOf(action: unknown): AnalysisLegalAction | nul
  *
  * 为什么必须改挂：钩子里的 ID 是它自己的编号空间（`${引擎侧 requestId}/${下标}`），
  * 而分析区的决策按本适配层自己的窗口号建（§6）。两套编号混用会让候选指向一个不存在的合法动作。
- * 按**动作内容**对齐（与血流 `mapCandidatesToLegalActions` 同一思路）；对不上的只计数，
+ * 按**动作内容**对齐（与 `mapCandidatesToLegalActions` 同一思路）；对不上的只计数，
  * 不猜它的合法动作 ID、也不静默当成空集（§9.5 缺失要留痕）。
  *
  * **取动作必须优先用 `reportedLegalActions`（钩子的合法动作表），不能用 `candidate.action`**：
@@ -739,8 +743,7 @@ export interface LotusRoundSettlementInput {
  *
  * 口径：`deltas = 局末分 − 开局分`（因此四家之和恒等于牌流本身的守恒量，
  * 单测直接断言它是 0）；付款座位由 deltas 的负号侧决定，天然与牌桌一致。
- * 单笔杠分与跟庄的**逐笔**流水没有单列（本阶段范围，见
- * `docs/blood-flow/design/analysis-lotus-legacy.md` 的「未做的部分」）。
+ * 单笔杠分与跟庄的**逐笔**流水没有单列（本阶段范围之外的已知缺口）。
  */
 export function settlementsFromRound(input: LotusRoundSettlementInput): AnalysisSettlement[] {
   const { roundIndex, roundId, openingScores, endingScores } = input

@@ -77,9 +77,8 @@ export function createRemoteSessionStore(
         const session = JSON.parse(raw) as Partial<StoredSession>
         if (!session.roomId || !session.rejoinCode) return null
         if (session.mode !== 'east' && session.mode !== 'hanchan') return null
-        const rulesetId = session.rulesetId ?? 'lotus-classic'
-        if (rulesetId !== 'lotus-classic' && rulesetId !== 'lotus-legacy'
-          && rulesetId !== 'lotus-blood-flow') return null
+        const rulesetId = session.rulesetId ?? 'congyang'
+        if (rulesetId !== 'congyang' && rulesetId !== 'lotus-legacy') return null
         return {
           roomId: session.roomId,
           rejoinCode: session.rejoinCode,

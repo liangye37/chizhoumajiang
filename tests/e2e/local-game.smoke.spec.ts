@@ -7,7 +7,7 @@ test('starts a local match and begins the opening deal', async ({ page }) => {
   page.on('pageerror', (error) => pageErrors.push(error.message))
 
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: '莲花广麻' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '池州麻将' })).toBeVisible()
   await page.evaluate(() => {
     const target = window as unknown as { __openingDataStages?: string[] }
     target.__openingDataStages = []
