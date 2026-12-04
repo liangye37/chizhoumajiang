@@ -3,7 +3,18 @@
 // 协议与 scripts/lan-server.mjs 完全一致（welcome 带 relay: true，直接转发业务消息，
 // 无需 WebRTC 打洞或 TURN，安卓/iOS/PC 浏览器及微信内均可直连）。
 
-export interface Env {
+import {
+  buildCorsHeaders,
+  isOriginAllowed,
+  resolveRelayLimits,
+  sanitizePeerId,
+  sanitizeRoomId,
+  utf8ByteLength,
+  type RelayEnvConfig,
+  type RelayLimits,
+} from './guards'
+
+export interface Env extends RelayEnvConfig {
   ROOMS: DurableObjectNamespace
 }
 
@@ -13,35 +24,39 @@ interface Attachment {
   joinedAt: number
 }
 
-const CORS_HEADERS: Record<string, string> = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
-}
-
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const origin = request.headers.get('Origin')
+    const corsHeaders = buildCorsHeaders(origin, env.ALLOWED_ORIGINS)
+
     if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: CORS_HEADERS })
+      return new Response(null, { status: 204, headers: corsHeaders })
     }
     const url = new URL(request.url)
 
     if (url.pathname === '/health' || url.pathname === '/') {
       return new Response(JSON.stringify({ ok: true, service: 'chizhou-mahjong-relay', relay: true }), {
         status: 200,
-        headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS },
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders },
       })
     }
 
     if (url.pathname !== '/signal') {
-      return new Response('Not Found', { status: 404, headers: CORS_HEADERS })
+      return new Response('Not Found', { status: 404, headers: corsHeaders })
     }
 
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
-      return new Response('Expected WebSocket', { status: 426, headers: CORS_HEADERS })
+      return new Response('Expected WebSocket', { status: 426, headers: corsHeaders })
     }
 
-    const roomId = (url.searchParams.get('room') || 'GLOBAL').trim().toUpperCase().slice(0, 16) || 'GLOBAL'
+    if (!isOriginAllowed(origin, env.ALLOWED_ORIGINS)) {
+      return new Response(JSON.stringify({ ok: false, error: 'origin_not_allowed' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders },
+      })
+    }
+
+    const roomId = sanitizeRoomId(url.searchParams.get('room'))
     const id = env.ROOMS.idFromName(roomId)
     return env.ROOMS.get(id).fetch(request)
   },
@@ -50,9 +65,11 @@ export default {
 export class RoomRelay implements DurableObject {
   private meta: Record<string, unknown> | null = null
   private state: DurableObjectState
+  private limits: RelayLimits
 
-  constructor(state: DurableObjectState) {
+  constructor(state: DurableObjectState, env: Env) {
     this.state = state
+    this.limits = resolveRelayLimits(env)
     this.state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'))
   }
 
@@ -60,6 +77,15 @@ export class RoomRelay implements DurableObject {
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
       return new Response('Expected WebSocket', { status: 426 })
     }
+
+    // 防止未发送 join 的裸连接占满 Durable Object（预留少量余量给断线重连握手）
+    if (this.state.getWebSockets().length >= this.limits.maxPendingSockets) {
+      return new Response(JSON.stringify({ ok: false, error: 'room_full' }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      })
+    }
+
     const pair = new WebSocketPair()
     const [client, server] = Object.values(pair)
     this.state.acceptWebSocket(server)
@@ -92,6 +118,13 @@ export class RoomRelay implements DurableObject {
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
+    if (utf8ByteLength(raw) > this.limits.maxMessageBytes) {
+      this.sendJson(ws, { type: 'error', code: 'message_too_large', message: '消息体积超出限制' })
+      try { ws.close(1009, 'message_too_large') } catch { /* noop */ }
+      this.handleDisconnect(ws)
+      return
+    }
+
     const text = typeof raw === 'string' ? raw : new TextDecoder().decode(raw)
     let msg: Record<string, unknown>
     try {
@@ -109,13 +142,38 @@ export class RoomRelay implements DurableObject {
     }
 
     if (type === 'join') {
-      const roomId = String(msg.roomId ?? '').trim().toUpperCase()
-      if (!roomId) {
+      const roomId = sanitizeRoomId(typeof msg.roomId === 'string' ? msg.roomId : '')
+      if (!msg.roomId || !String(msg.roomId).trim()) {
         this.sendJson(ws, { type: 'error', message: '缺少 roomId' })
         return
       }
-      const peerId = String(msg.peerId ?? '').trim() || `p-${crypto.randomUUID().slice(0, 12)}`
-      const att: Attachment = { peerId, roomId, joinedAt: Date.now() }
+      const peerId = sanitizePeerId(msg.peerId) || `p-${crypto.randomUUID().slice(0, 12)}`
+
+      // 若同一 peerId 正在静默重连，接管其旧连接并保留原 joinedAt（房主重连不丢房主位）
+      const existingList = this.orderedSockets()
+      let inheritedJoinedAt: number | null = null
+      for (const item of existingList) {
+        if (item.ws !== ws && item.att.peerId === peerId) {
+          inheritedJoinedAt = inheritedJoinedAt === null
+            ? item.att.joinedAt
+            : Math.min(inheritedJoinedAt, item.att.joinedAt)
+          item.ws.serializeAttachment(null)
+          try { item.ws.close(1000, 'replaced') } catch { /* noop */ }
+        }
+      }
+
+      const activeDistinctPeers = new Set(
+        this.orderedSockets()
+          .filter((item) => item.ws !== ws)
+          .map((item) => item.att.peerId),
+      )
+      if (!activeDistinctPeers.has(peerId) && activeDistinctPeers.size >= this.limits.maxPeersPerRoom) {
+        this.sendJson(ws, { type: 'error', code: 'room_full', message: '房间人数已达上限' })
+        try { ws.close(4008, 'room_full') } catch { /* noop */ }
+        return
+      }
+
+      const att: Attachment = { peerId, roomId, joinedAt: inheritedJoinedAt ?? Date.now() }
       ws.serializeAttachment(att)
 
       const members = this.orderedSockets()
@@ -128,7 +186,9 @@ export class RoomRelay implements DurableObject {
         members: members.map((item) => item.att.peerId),
         relay: true,
       })
-      this.broadcast({ type: 'peer_join', peerId }, peerId)
+      if (inheritedJoinedAt === null) {
+        this.broadcast({ type: 'peer_join', peerId }, peerId)
+      }
       return
     }
 
@@ -157,7 +217,12 @@ export class RoomRelay implements DurableObject {
     if (type === 'announce') {
       const hostId = this.orderedSockets()[0]?.att.peerId
       if (hostId === att.peerId) {
-        this.meta = (msg.meta && typeof msg.meta === 'object') ? (msg.meta as Record<string, unknown>) : null
+        const nextMeta = (msg.meta && typeof msg.meta === 'object') ? (msg.meta as Record<string, unknown>) : null
+        if (nextMeta && utf8ByteLength(JSON.stringify(nextMeta)) > this.limits.maxMetaBytes) {
+          this.sendJson(ws, { type: 'error', code: 'meta_too_large', message: '房间元数据超出限制' })
+          return
+        }
+        this.meta = nextMeta
       }
       this.sendJson(ws, { type: 'announce_ok' })
       return

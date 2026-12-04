@@ -1,7 +1,7 @@
 {
   "name": "池州麻将",
   "short_name": "池州麻将",
-  "description": "在线单机四人池州麻将游戏（枞阳有钻玩法）",
+  "description": "在线单机与联机四人池州麻将游戏（枞阳有钻玩法）",
   "lang": "zh-CN",
   "start_url": "./",
   "scope": "./",

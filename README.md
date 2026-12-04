@@ -95,7 +95,7 @@
 ```bash
 pnpm install --frozen-lockfile
 # 或使用 npm：
-# npm ci
+# npm install
 ```
 
 ### 本地开发运行

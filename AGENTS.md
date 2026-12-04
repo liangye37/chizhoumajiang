@@ -1,38 +1,37 @@
 # AGENTS.md
 
-莲花广麻：可在浏览器游玩的四人广东麻将（Vue 3 + Three.js 前端 + Python 后端）。支持东风场/半庄场、莲花广麻（白板癞子）与莲花麻将（翻精癞子）两种规则。
+池州麻将（枞阳有钻麻将）：可在浏览器游玩的 3D 四人池州麻将（Vue 3 + Three.js 前端）。支持四局场 / 半庄场、翻钻癞子、红中替代、发财摸尾、跑风、跟庄，提供单机对战（本地 AI / 自定义 LLM AI）与多人联机（Cloudflare Workers 公网中继 / 局域网一体服 / 自托管信令）。
 
-项目名称中的“莲花”指地方、县城及当地麻将玩法来源，不表示花卉，也不是视觉母题。
+## 视觉与命名边界
 
-必须遵守：
+源码内部仍保留部分历史目录与兼容标识（如 `src/game/variants/lotus/`、本地存储与 IndexedDB 键名 `lianhua-guangma-*`），修改时需遵守：
 
-- “莲花广麻”“莲花麻将”只用于玩法、规则、规则说明和相关业务标识。
-- 不从“莲花”二字推导项目 Logo、页面样式、主题、桌布、牌墙、牌背、牌河、皮肤、粒子、徽章、动作字或结算表现。
-- 不新增莲花、荷花、荷叶、花瓣、莲花奖牌、莲花印章、莲花绽放等项目级视觉符号。
-- 不构造“莲华首席”“莲花数据城”等由名称派生的世界观。
-- 不因玩法名称推导岭南、粤式茶楼或其他未经产品决策确认的地域视觉。
-- 五个主题的视觉来源必须是各自的主题概念，不能来自“莲花”地名。
+- 不擅自改动既有 `localStorage` / `IndexedDB` 键名，避免已游玩用户的本地配置与回放丢失。
+- 面向用户的文案、标题、规则说明统一使用「池州麻将」「翻钻」「钻牌」「四局场 / 半庄场」，不再引入「莲花广麻」「莲花麻将」「翻精」等旧玩法文案。
+- 不从历史内部命名（`lotus` / 莲花）或地名推导花卉符号（莲花、荷花、荷叶、花瓣等）或未经产品决策确认的地域视觉。
+- 五套牌桌主题的视觉来源必须来自各自的主题概念。
 
-## 单主分支开发（2026-10-24 起）
+## 单主分支开发与包管理
 
-`master` 是唯一主开发分支。联机统一采用自托管中继 / 局域网信令（`selfHost`，如 Cloudflare Workers 中继 `relay.liangye.asia` 或本地 `lan-server.mjs`）；外部 VibeHub 平台 SDK 与部署链路已移除。
+`master` 是唯一主开发分支；仓库统一使用 **`pnpm`**（`pnpm-lock.yaml` 为唯一锁文件，CI 与 GitHub Pages 部署工作流均使用 pnpm）。
 
 - UI、规则、牌桌、AI、素材、房间、传输与重连均直接在 `master` 修改、验证和提交。
-- 联机房主权威由 `src/game/online/useVibeRemoteGame.ts` + `online/host/` + `online/transport/selfHost/` 驱动；本地 dev 默认使用 `mockVibeHub`（BroadcastChannel）方便双窗口联调与单测。
-- `guoguo-labs.online` 及其子域名使用 `src/game/online/ws/useWsOnline.ts`，沿用原 REST/WebSocket 房间服务；WS 协议、会话与编排隔离在 `online/ws/`。
-- `backend/` 仍是独立仓库，提供原房间服务及 TTS/LLM 网关。
-- 独立站 `guoguo-labs.online` 及其子域名的 WakuDemo 账号登录位于 `src/account/wakudemo/`，与房间传输无关，必须保留。
+- 主联机链路采用自托管中继 / 局域网信令（`selfHost`，如 Cloudflare Workers 中继 `relay.liangye.asia` 或本地 `scripts/lan-server.mjs`）；外部 VibeHub 平台 SDK 与部署链路已移除。
+- 联机房主权威由 `src/game/online/useVibeRemoteGame.ts` + `src/game/online/host/` + `src/game/online/transport/selfHost/` 驱动；本地 dev 默认使用 `mockVibeHub`（BroadcastChannel）方便双窗口联调与单测。
 
-## 后端仓库
+## 历史兼容模块（`ws/` 与 `wakudemo/`）
 
-`backend/` 是**独立的 git 仓库**（`D:/PycharmProjects/linahua-mahjong-backend` 主仓库的 linked worktree，前端仓库的 .gitignore 忽略了它）。修改后端代码后，需在 `backend/` 目录内单独 `git commit`（后端自己的 main 分支），与前端分支互不影响。
+- `src/game/online/ws/`（REST/WebSocket 房间服务）与 `src/account/wakudemo/`（独立站 `guoguo-labs.online` 及其子域名的 WakuDemo 账号登录）目前作为独立站兼容模块**保留**，并受单元/E2E 测试覆盖；除非明确决定彻底退役独立站接入，否则不得擅自删除。
+- 本仓库为纯前端及信令仓库，不包含 `backend/` 后端源码目录（仅在本地显式挂载独立后端仓库运行 `E2E_WS=1` 时使用）。
 
-## 测试
+## 测试与验证
 
-- 前端：`npm test` / `pnpm test`（vitest，`src` 下）
-- 自托管中继联机：`E2E_SELFHOST=1` 下运行 `tests/e2e/selfhost-*.spec.ts`。
-- 原后端联机：`E2E_WS=1` 下运行 `tests/e2e/ws-online.spec.ts`；Playwright 启动仅监听本机、使用独立临时 SQLite 的测试后端，不使用开发者真实数据库。
-- 后端：`backend/.venv/Scripts/python.exe -m pytest tests -q`（在 `backend/` 目录内）
+- 类型检查：`pnpm typecheck`
+- 前端单测：`pnpm test`（Vitest，`src/` 下）
+- 生产构建：`pnpm build`
+- 端到端测试：`pnpm test:e2e`（Playwright，`tests/e2e/`）
+- 自托管中继联机：`E2E_SELFHOST=1` 下运行 `tests/e2e/selfhost-*.spec.ts`
+- 原后端联机（可选，需独立后端）：`E2E_WS=1` 下运行 `tests/e2e/ws-online.spec.ts`
 
 ## 长任务轮询（避免触发上游循环拦截）
 
