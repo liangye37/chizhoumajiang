@@ -24,7 +24,7 @@ test('Kimi self and DeepSeek opponents have decoded action art before the table 
   await page.route('https://model.example.test/**', route => route.fulfill({ status: 503, body: 'not used by this test' }))
   try {
     await page.goto('/?theme=llmAnime&actionCueLab=peng&actionCueSeat=0')
-    await page.getByRole('button', { name: /开始东风场/ }).click()
+    await page.getByRole('button', { name: /开始对局/ }).click()
     await expect(page.locator('.game-table-hud')).toBeAttached()
     await expect(page.locator('canvas.mahjong-scene')).toBeVisible({ timeout: 45_000 })
     await expect(page.locator('.table-loading')).toBeHidden({ timeout: 45_000 })
@@ -69,7 +69,7 @@ test('an unavailable active portrait does not hold the single-player table open 
   })
   try {
     await page.goto('/?theme=llmAnime')
-    await page.getByRole('button', { name: /开始东风场/ }).click()
+    await page.getByRole('button', { name: /开始对局/ }).click()
     await expect(page.locator('.game-table-hud')).toBeAttached()
     await expect(page.locator('.table-loading')).toBeHidden({ timeout: 15_000 })
     await expect(page.locator('canvas.mahjong-scene')).toBeVisible()

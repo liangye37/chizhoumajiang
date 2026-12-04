@@ -22,6 +22,8 @@ interface Props {
   resultVisible: boolean
   matchFinished: boolean
   lastRound?: boolean
+  /** 是否允许在当前结算页主动结束本场（单机始终允许，联机仅房主允许）。 */
+  canFinishMatch?: boolean
   dealer: number
   waitingNextRound: boolean
   gameMode: GameMode
@@ -41,6 +43,7 @@ const props = defineProps<Props>()
 const emit = defineEmits<{
   'update:resultVisible': [value: boolean]
   nextRound: []
+  finishMatch: []
   returnToLobby: []
   report: [name: string]
 }>()
@@ -100,12 +103,17 @@ const isLastRound = computed(() => props.lastRound || props.matchFinished)
 const restoredSettlement = ref(false)
 let trackedResultWasOpened = false
 
-watch([() => props.result, () => props.matchFinished], ([result, finished]) => {
+watch([() => props.result, () => props.matchFinished], ([result, finished], previous) => {
+  const previousFinished = previous?.[1] ?? false
   if (result && result !== settledRound.value?.result) {
     // 场末引擎可能已轮庄，买马和庄家标记仍使用该局的座位。
     settledRound.value = { result, dealer: finished ? settledDealer.value : props.dealer }
   } else if (!result && !finished) {
     settledRound.value = null
+  }
+  // 无限局由玩家/房主主动终局：终局状态落地时全员直接展示最终排名（仍可切回查看本局结算）。
+  if (finished && !previousFinished && !props.lastRound) {
+    rankingRequested.value = true
   }
 }, { immediate: true })
 
@@ -123,6 +131,12 @@ watch([roundKey, () => props.resultVisible, showRanking], ([key, visible, rankin
 function continueFromRound() {
   if (isLastRound.value) rankingRequested.value = true
   if (!props.matchFinished) emit('nextRound')
+}
+
+function finishCurrentMatch() {
+  if (isLastRound.value || !props.canFinishMatch) return
+  rankingRequested.value = true
+  emit('finishMatch')
 }
 
 type ResultKindLabWindow = Window & {
@@ -185,7 +199,7 @@ const relativeSeat = computed<0 | 1 | 2 | 3>(() => {
         <div v-if="resultPresentation.kind !== 'draw'" class="score-total"><span>总倍数</span><strong>×{{ roundResult.totalMultiplier ?? roundResult.multiplier }}</strong><em>+{{ roundResult.totalWon ?? (roundResult.points ?? 0) * 3 }} 分</em></div>
         <div v-if="resultPresentation.kind !== 'draw' && roundResult.details?.length" class="score-details">
           <span v-for="detail in roundResult.details" :key="detail.label">
-            {{ detail.label }} <b>{{ detail.points != null ? `+${detail.points} 分` : `×${detail.multiplier}` }}</b>
+            {{ detail.label }} <b v-if="detail.points != null">+{{ detail.points }} 分</b><b v-else-if="detail.multiplier != null">×{{ detail.multiplier }}</b>
           </span>
         </div>
         <div v-if="resultPresentation.kind !== 'draw' && roundResult.horses?.length" class="horse-area">
@@ -209,6 +223,12 @@ const relativeSeat = computed<0 | 1 | 2 | 3>(() => {
         <div class="settlement-footer">
           <div class="result-actions">
             <button class="secondary" @click="$emit('update:resultVisible', false)">查看牌桌</button>
+            <button
+              v-if="canFinishMatch && !isLastRound"
+              type="button"
+              class="secondary"
+              @click="finishCurrentMatch"
+            >结束本场</button>
             <button :disabled="waitingNextRound && !matchFinished" @click="continueFromRound">
               <template v-if="waitingNextRound && !matchFinished">等待其他玩家确定...</template>
               <template v-else-if="isLastRound">查看最终排名</template>

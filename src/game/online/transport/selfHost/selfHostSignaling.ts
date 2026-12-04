@@ -1,6 +1,5 @@
-// 自托管信令连接：封装与 signaling/server.py 的 WebSocket 会话。
-// 只做「握手」——join 拿 peerId/hostId、中转 SDP/ICE、查询房间元数据、感知成员进出。
-// 业务消息不走这里（走 WebRTC DataChannel）。
+// 自托管信令连接：封装与 Cloudflare Workers 中继或局域网一体服 /signal 的 WebSocket 会话。
+// 负责房间握手（join 拿 peerId/hostId）、心跳保活、静默重连、房间元数据查询与消息转发。
 
 export type SignalingEvent =
   | { type: 'welcome'; peerId: string; roomId: string; hostId: string; members: string[]; relay?: boolean }
@@ -61,16 +60,21 @@ export function openSignaling(
     let hostId = ''
     let relaySupported = false
     let initialMembers: string[] = []
-    let opened = false
+    let joined = false
     let settled = false
     let manuallyClosed = false
     let closeEmitted = false
     let reconnectAttempt = 0
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+    let welcomeTimer: ReturnType<typeof setTimeout> | null = null
     let heartbeatTimer: ReturnType<typeof setInterval> | null = null
     let pongTimer: ReturnType<typeof setTimeout> | null = null
 
     const joinTimer = setTimeout(() => fail(new Error('信令握手超时')), JOIN_TIMEOUT_MS)
+
+    function clearWelcomeTimer() {
+      if (welcomeTimer != null) { clearTimeout(welcomeTimer); welcomeTimer = null }
+    }
 
     function clearHeartbeat() {
       if (heartbeatTimer != null) { clearInterval(heartbeatTimer); heartbeatTimer = null }
@@ -101,6 +105,7 @@ export function openSignaling(
       if (settled) return
       settled = true
       clearTimeout(joinTimer)
+      clearWelcomeTimer()
       clearHeartbeat()
       clearReconnectTimer()
       try { ws?.close() } catch { /* noop */ }
@@ -114,6 +119,7 @@ export function openSignaling(
     function emitClose() {
       if (closeEmitted) return
       closeEmitted = true
+      clearWelcomeTimer()
       clearHeartbeat()
       clearReconnectTimer()
       closeHandlers.forEach((handler) => handler())
@@ -151,12 +157,22 @@ export function openSignaling(
         return
       }
       ws = socket
-      opened = false
+      joined = false
+      clearWelcomeTimer()
 
       socket.onopen = () => {
         if (ws !== socket) { try { socket.close() } catch {} return }
-        opened = true
         socket.send(JSON.stringify({ type: 'join', roomId, peerId }))
+        // 静默重连后若迟迟未收到 welcome（半开死链），主动关闭以进入下一次退避重连。
+        if (settled) {
+          clearWelcomeTimer()
+          welcomeTimer = setTimeout(() => {
+            welcomeTimer = null
+            if (ws === socket && !joined && !manuallyClosed) {
+              try { socket.close() } catch { /* noop */ }
+            }
+          }, JOIN_TIMEOUT_MS)
+        }
       }
 
       socket.onmessage = (raw) => {
@@ -175,6 +191,8 @@ export function openSignaling(
           initialMembers = Array.isArray(welcome.members)
             ? welcome.members.filter((item): item is string => typeof item === 'string')
             : []
+          joined = true
+          clearWelcomeTimer()
           reconnectAttempt = 0
           startHeartbeat()
           if (!settled) {
@@ -194,15 +212,19 @@ export function openSignaling(
         if (!settled) fail(new Error('信令连接失败'))
       }
 
-      socket.onclose = () => {
+      socket.onclose = (closeEvent) => {
         if (ws !== socket) return
-        opened = false
+        joined = false
+        clearWelcomeTimer()
         clearHeartbeat()
         if (!settled) {
           fail(new Error('信令连接关闭'))
           return
         }
-        if (manuallyClosed) {
+        const code = closeEvent?.code
+        const reason = closeEvent?.reason
+        const nonRetryable = code === 4008 || code === 1009 || (code === 1000 && reason === 'replaced')
+        if (manuallyClosed || nonRetryable) {
           emitClose()
           return
         }
@@ -219,12 +241,12 @@ export function openSignaling(
       get initialMembers() { return initialMembers },
       send(message) {
         const text = JSON.stringify(message)
-        if (opened && ws && ws.readyState === WebSocket.OPEN) {
+        if (joined && ws && ws.readyState === WebSocket.OPEN) {
           ws.send(text)
           return
         }
-        // 仅在已建连后的短暂重连窗口缓存业务消息，重连成功立刻补发。
-        if (settled && !manuallyClosed && !closeEmitted && message.type === 'relay') {
+        // 已建连后的短暂重连/握手窗口缓存业务消息，收到 welcome 后立刻按序补发（避免抢跑在 join 前被丢弃）。
+        if (settled && !manuallyClosed && !closeEmitted && (message.type === 'relay' || message.type === 'announce')) {
           if (pendingQueue.length >= MAX_PENDING_QUEUE) pendingQueue.shift()
           pendingQueue.push(text)
         }

@@ -155,8 +155,8 @@ export function useAudio() {
   const llmAudioQueue: LlmAudioItem[] = []
   let activeLlmAudio: HTMLAudioElement | null = null
   let activeLlmItem: LlmAudioItem | null = null
-  /** 一炮多响并发组：独立于单条串行总线的多个同时播放元素。 */
-  const groupAudios = new Set<HTMLAudioElement>()
+  /** 一炮多响并发组：独立于单条串行总线的多个同时播放元素及其 settle 回调。 */
+  const groupAudios = new Map<HTMLAudioElement, () => void>()
   // BGM：优先走 Web Audio 的 BufferSource.loop —— 循环边界样本级无缝，避免
   // HTMLAudio loop 每次到头 seek/缓冲的卡顿。Web Audio 不可用时回退 HTMLAudio。
   // 换曲是**顺序切换**（2026-09-11 用户选定）：旧曲先淡到 0 → 旧曲停 → 新曲从 0 淡起，
@@ -457,15 +457,22 @@ export function useAudio() {
     for (const { url } of items) {
       if (!url) continue
       const audio = new Audio(url)
-      groupAudios.add(audio)
       audio.volume = 1
-      const release = () => { groupAudios.delete(audio) }
-      endings.push(new Promise<void>((resolve) => {
-        const settle = () => { release(); resolve() }
-        audio.addEventListener('ended', settle, { once: true })
-        audio.addEventListener('error', settle, { once: true })
-      }))
-      audio.play().catch(() => release())
+      let settled = false
+      let settle!: () => void
+      const done = new Promise<void>((resolve) => {
+        settle = () => {
+          if (settled) return
+          settled = true
+          groupAudios.delete(audio)
+          resolve()
+        }
+      })
+      groupAudios.set(audio, settle)
+      audio.addEventListener('ended', settle, { once: true })
+      audio.addEventListener('error', settle, { once: true })
+      endings.push(done)
+      audio.play().catch(() => settle())
     }
     await Promise.all(endings)
   }
@@ -476,8 +483,13 @@ export function useAudio() {
     if (activeLlmAudio) activeLlmAudio.pause()
     activeLlmAudio = null
     activeLlmItem = null
-    groupAudios.forEach((audio) => { audio.pause(); audio.currentTime = 0 })
+    const activeGroup = [...groupAudios.entries()]
     groupAudios.clear()
+    activeGroup.forEach(([audio, settle]) => {
+      audio.pause()
+      audio.currentTime = 0
+      settle()
+    })
   }
 
   // 单机 TTS 通过共享总线接入；两分支的 App.vue 均无需感知该实现。

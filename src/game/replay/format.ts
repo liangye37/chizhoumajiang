@@ -6,8 +6,8 @@ import { REPLAY_SCHEMA_VERSION } from './types'
 
 const pad = (value: number) => String(value).padStart(2, '0')
 
-/** 「东风场」/「半庄场」。 */
-export const MATCH_NAME_LABELS: Record<MatchType, string> = { east: '东风场', hanchan: '半庄场' }
+/** 对局场制展示文案。 */
+export const MATCH_NAME_LABELS: Record<MatchType, string> = { east: '无限局', hanchan: '无限局' }
 
 /**
  * 对局日期：今天 → 「21:03」；本年内 → 「9月14日 21:03」；跨年 → 「2025年9月14日」。
@@ -48,10 +48,9 @@ export function formatDelta(delta?: number): string {
   return `${delta > 0 ? '+' : ''}${delta}`
 }
 
-/** 局数文案：与 gameSelectors 同一套规则（东风场 1-4 东，半庄场 5-8 南）。 */
-export function roundLabelFor(round: number, _matchType: MatchType): string {
-  const wind = round > 4 ? '南' : '东'
-  return `${wind}${((round - 1) % 4) + 1}局`
+/** 局数文案：无限局按实际局数展示「第N局」。 */
+export function roundLabelFor(round: number, _matchType?: MatchType): string {
+  return `第${Math.max(1, Math.trunc(round))}局`
 }
 
 /** 巡目：每 4 次出牌为一巡。 */

@@ -7,8 +7,8 @@ export const PLAYER_SEED = [
   { name: '东山少爷', avatar: `${AVATAR_BASE}young-master.svg`, score: 1000 },
 ]
 
-export const MATCH_HANDS = { east: 4, hanchan: 8 } as const
-export const MATCH_NAMES = { east: '四局场', hanchan: '八局场' } as const
+export const MATCH_HANDS = { east: Number.POSITIVE_INFINITY, hanchan: Number.POSITIVE_INFINITY } as const
+export const MATCH_NAMES = { east: '无限局', hanchan: '无限局' } as const
 
 // 视觉节奏延迟（非 AI 思考，用于动作动画展示与牌桌节奏）。
 export const PACE_MS = {

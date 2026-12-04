@@ -238,4 +238,37 @@ describe('天地胡收付（10 番 · 每家 底分×10）', () => {
     expect(state.result.value?.details?.at(-1)).toEqual({ label: '杠牌(明1暗1)', multiplier: 4 })
     expect(state.players.map(({ score }) => score)).toEqual([-600, 4200, 200, 200])
   })
+
+  it('跑风玩家在荒庄流局时仍视为听牌（庄家跑风流局保庄）', async () => {
+    const { state, settlement } = setupSettlement()
+    // 庄家 0 已跑风：对子抽离至 paofengPair，手牌仅剩 12 张完整面子
+    state.players[0].hand = ['m1', 'm2', 'm3', 's1', 's2', 's3', 'p1', 'p2', 'p3', 'east', 'east', 'east']
+    state.players[0].paofengPair = ['white', 's7']
+    state.jokerTiles.value = ['white']
+
+    settlement.endDraw()
+    await flushPromises()
+
+    expect(state.result.value?.draw).toBe(true)
+    expect(state.result.value?.tenpai).toContain(0)
+    expect(state.result.value?.dealerTenpai).toBe(true)
+  })
+
+  it('捉跑风：由跑风者一人包赔三家总分（1× totalWon），明细标「捉跑风（包赔）」无 ×3', async () => {
+    const { state, scheduled, settlement } = setupSettlement()
+    state.players[1].hand = [...PINGHU]
+    state.players[1].drawnTileIndex = PINGHU.length - 1
+
+    settlement.endGame(1, { selfDraw: true, winHand: [...PINGHU], winTile: 'east', caughtPaofengSeat: 2 })
+    await runToSettled(scheduled)
+
+    expect(state.result.value).toMatchObject({
+      winType: 'caught-paofeng',
+      multiplier: 2,
+      totalWon: 800,
+    })
+    expect(state.result.value?.details).toContainEqual({ label: '捉跑风（包赔）' })
+    // 跑风者(座位2)独自包赔三家之和 800 分，其余闲/庄不扣分
+    expect(state.players.map(({ score }) => score)).toEqual([1000, 1800, 200, 1000])
+  })
 })

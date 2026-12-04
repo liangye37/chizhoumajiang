@@ -1,6 +1,5 @@
 import type { RoundResult } from '../contracts/gamePort'
 import type { EndGameOptions, GamePlayer, MatchType } from '../contracts/types'
-import { MATCH_HANDS } from './localGameConfig'
 
 type MatchProgressResult = Pick<RoundResult, 'draw' | 'winnerIndex' | 'dealerTenpai'>
 
@@ -11,11 +10,11 @@ export function resolveWinTile(winner: GamePlayer, options: EndGameOptions = {})
     ?? winner.hand[winner.hand.length - 1]
 }
 
-export function advanceMatchState({ round, dealer, honba, matchType, result, playerCount = 4 }: {
+export function advanceMatchState({ round, dealer, honba, result, playerCount = 4 }: {
   round: number
   dealer: number
   honba: number
-  matchType: MatchType
+  matchType?: MatchType
   result: MatchProgressResult
   scores?: number[]
   playerCount?: number
@@ -27,6 +26,7 @@ export function advanceMatchState({ round, dealer, honba, matchType, result, pla
     : { round: round + 1, dealer: (dealer + 1) % playerCount, honba: 0 }
   return {
     ...next,
-    finished: next.round > MATCH_HANDS[matchType],
+    // 无限局不设局数上限，也不因负分自动终局；由玩家在结算页主动点击「结束本场」。
+    finished: false,
   }
 }

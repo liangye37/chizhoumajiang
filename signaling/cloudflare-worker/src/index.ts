@@ -64,6 +64,7 @@ export default {
 
 export class RoomRelay implements DurableObject {
   private meta: Record<string, unknown> | null = null
+  private metaLoaded = false
   private state: DurableObjectState
   private limits: RelayLimits
 
@@ -71,6 +72,24 @@ export class RoomRelay implements DurableObject {
     this.state = state
     this.limits = resolveRelayLimits(env)
     this.state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'))
+  }
+
+  private async getMeta(): Promise<Record<string, unknown> | null> {
+    if (!this.metaLoaded) {
+      this.meta = (await this.state.storage.get<Record<string, unknown>>('meta')) ?? null
+      this.metaLoaded = true
+    }
+    return this.meta
+  }
+
+  private async setMeta(nextMeta: Record<string, unknown> | null): Promise<void> {
+    this.meta = nextMeta
+    this.metaLoaded = true
+    if (nextMeta === null) {
+      await this.state.storage.delete('meta')
+    } else {
+      await this.state.storage.put('meta', nextMeta)
+    }
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -92,11 +111,11 @@ export class RoomRelay implements DurableObject {
     return new Response(null, { status: 101, webSocket: client })
   }
 
-  private orderedSockets(): Array<{ ws: WebSocket; att: Attachment }> {
+  private orderedSockets(roomId?: string): Array<{ ws: WebSocket; att: Attachment }> {
     const list: Array<{ ws: WebSocket; att: Attachment }> = []
     for (const ws of this.state.getWebSockets()) {
       const att = ws.deserializeAttachment() as Attachment | null
-      if (att && att.peerId) list.push({ ws, att })
+      if (att && att.peerId && (!roomId || att.roomId === roomId)) list.push({ ws, att })
     }
     list.sort((a, b) => a.att.joinedAt - b.att.joinedAt)
     return list
@@ -110,8 +129,8 @@ export class RoomRelay implements DurableObject {
     }
   }
 
-  private broadcast(obj: unknown, excludePeerId?: string): void {
-    for (const { ws, att } of this.orderedSockets()) {
+  private broadcast(obj: unknown, excludePeerId?: string, roomId?: string): void {
+    for (const { ws, att } of this.orderedSockets(roomId)) {
       if (excludePeerId && att.peerId === excludePeerId) continue
       this.sendJson(ws, obj)
     }
@@ -150,7 +169,7 @@ export class RoomRelay implements DurableObject {
       const peerId = sanitizePeerId(msg.peerId) || `p-${crypto.randomUUID().slice(0, 12)}`
 
       // 若同一 peerId 正在静默重连，接管其旧连接并保留原 joinedAt（房主重连不丢房主位）
-      const existingList = this.orderedSockets()
+      const existingList = this.orderedSockets(roomId)
       let inheritedJoinedAt: number | null = null
       for (const item of existingList) {
         if (item.ws !== ws && item.att.peerId === peerId) {
@@ -163,7 +182,7 @@ export class RoomRelay implements DurableObject {
       }
 
       const activeDistinctPeers = new Set(
-        this.orderedSockets()
+        this.orderedSockets(roomId)
           .filter((item) => item.ws !== ws)
           .map((item) => item.att.peerId),
       )
@@ -176,7 +195,7 @@ export class RoomRelay implements DurableObject {
       const att: Attachment = { peerId, roomId, joinedAt: inheritedJoinedAt ?? Date.now() }
       ws.serializeAttachment(att)
 
-      const members = this.orderedSockets()
+      const members = this.orderedSockets(roomId)
       const hostId = members[0]?.att.peerId ?? peerId
       this.sendJson(ws, {
         type: 'welcome',
@@ -187,7 +206,7 @@ export class RoomRelay implements DurableObject {
         relay: true,
       })
       if (inheritedJoinedAt === null) {
-        this.broadcast({ type: 'peer_join', peerId }, peerId)
+        this.broadcast({ type: 'peer_join', peerId }, peerId, roomId)
       }
       return
     }
@@ -198,10 +217,10 @@ export class RoomRelay implements DurableObject {
     if (type === 'relay') {
       const to = typeof msg.to === 'string' ? msg.to.trim() : ''
       if (to) {
-        const target = this.orderedSockets().find((item) => item.att.peerId === to)
+        const target = this.orderedSockets(att.roomId).find((item) => item.att.peerId === to)
         if (target) this.sendJson(target.ws, { type: 'relay', from: att.peerId, data: msg.data })
       } else {
-        this.broadcast({ type: 'relay', from: att.peerId, data: msg.data }, att.peerId)
+        this.broadcast({ type: 'relay', from: att.peerId, data: msg.data }, att.peerId, att.roomId)
       }
       return
     }
@@ -209,51 +228,51 @@ export class RoomRelay implements DurableObject {
     if (type === 'signal') {
       const to = typeof msg.to === 'string' ? msg.to.trim() : ''
       if (!to) return
-      const target = this.orderedSockets().find((item) => item.att.peerId === to)
+      const target = this.orderedSockets(att.roomId).find((item) => item.att.peerId === to)
       if (target) this.sendJson(target.ws, { type: 'signal', from: att.peerId, data: msg.data })
       return
     }
 
     if (type === 'announce') {
-      const hostId = this.orderedSockets()[0]?.att.peerId
+      const hostId = this.orderedSockets(att.roomId)[0]?.att.peerId
       if (hostId === att.peerId) {
         const nextMeta = (msg.meta && typeof msg.meta === 'object') ? (msg.meta as Record<string, unknown>) : null
         if (nextMeta && utf8ByteLength(JSON.stringify(nextMeta)) > this.limits.maxMetaBytes) {
           this.sendJson(ws, { type: 'error', code: 'meta_too_large', message: '房间元数据超出限制' })
           return
         }
-        this.meta = nextMeta
+        await this.setMeta(nextMeta)
       }
       this.sendJson(ws, { type: 'announce_ok' })
       return
     }
 
     if (type === 'meta_req') {
-      this.sendJson(ws, { type: 'meta', meta: this.meta })
+      this.sendJson(ws, { type: 'meta', meta: await this.getMeta() })
       return
     }
 
     if (type === 'leave') {
       try { ws.close(1000, 'leave') } catch { /* noop */ }
-      this.handleDisconnect(ws)
+      await this.handleDisconnect(ws)
     }
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
-    this.handleDisconnect(ws)
+    await this.handleDisconnect(ws)
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
-    this.handleDisconnect(ws)
+    await this.handleDisconnect(ws)
   }
 
-  private handleDisconnect(ws: WebSocket): void {
+  private async handleDisconnect(ws: WebSocket): Promise<void> {
     const att = ws.deserializeAttachment() as Attachment | null
     if (!att?.peerId) return
     ws.serializeAttachment(null)
-    const remaining = this.orderedSockets().filter((item) => item.ws !== ws)
+    const remaining = this.orderedSockets(att.roomId).filter((item) => item.ws !== ws)
     if (remaining.length === 0) {
-      this.meta = null
+      await this.setMeta(null)
       return
     }
     const nextHostId = remaining[0]?.att.peerId ?? null

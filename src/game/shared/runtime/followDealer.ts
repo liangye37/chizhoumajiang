@@ -51,6 +51,7 @@ export function createFollowDealerTracker(options: FollowDealerTrackerOptions): 
   }
 
   function interrupt() {
+    started = true
     active = false
   }
 

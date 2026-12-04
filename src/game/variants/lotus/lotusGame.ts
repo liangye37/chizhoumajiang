@@ -944,6 +944,55 @@ export function useLotusGame({
   // 模拟测试里没有组件实例，直接注册会触发 Vue 警告；与 useRemoteGame.ts 同款守卫。
   if (getCurrentInstance()) onBeforeUnmount(clearPresentation)
 
+  function ensureDebugPlayers() {
+    clearPresentation()
+    if (state.players.length !== 4) openingTimeline.resetPlayers()
+    state.round.value = Math.max(1, state.round.value)
+    state.dealer.value = 0
+    state.flipTile.value = 'm3'
+    state.jokerTiles.value = ['m4']
+    state.wildcardTiles.value = ['red']
+    state.wall.value = Array(40).fill('m9')
+    state.phase.value = 'thinking'
+    state.result.value = null
+    state.revealHands.value = false
+    const sampleHand: TileType[] = ['m1', 'm2', 'm3', 'm5', 'm6', 'm7', 'p2', 'p3', 'p4', 's7', 's7', 's7', 'east']
+    state.players.forEach((player) => {
+      player.hand = [...sampleHand]
+      player.melds = []
+      player.discards = ['p9', 's1']
+      player.greenDiscards = []
+      player.paofengPair = []
+      player.drawnTileIndex = -1
+    })
+  }
+
+  function debugPreviewWin(winnerIndex = 0, options: { robbedKong?: boolean } = {}) {
+    ensureDebugPlayers()
+    const seat = ((winnerIndex % 4) + 4) % 4
+    const winHand: TileType[] = ['m1', 'm2', 'm3', 'm5', 'm6', 'm7', 'p2', 'p3', 'p4', 's7', 's7', 's7', 'east', 'east']
+    if (options.robbedKong) {
+      const sourceSeat = (seat + 1) % 4
+      state.players[sourceSeat].melds = [{ type: 'peng', tile: 'east', from: seat, tiles: ['east', 'east', 'east'] }]
+      endGame(seat, {
+        robbedKong: true,
+        robbedKongPlayerIndex: sourceSeat,
+        winTile: 'east',
+        winHand,
+        sourceFrom: sourceSeat,
+      })
+      return
+    }
+    state.players[seat].hand = [...winHand]
+    state.players[seat].drawnTileIndex = winHand.length - 1
+    endGame(seat, { selfDraw: true, winTile: 'east', winHand })
+  }
+
+  function debugPreviewDraw() {
+    ensureDebugPlayers()
+    endDraw()
+  }
+
   return defineGamePort({
     phase: state.phase,
     players: state.players,
@@ -1004,6 +1053,8 @@ export function useLotusGame({
     tileName,
     humanController,
     replaceAiControllers,
+    debugPreviewWin,
+    debugPreviewDraw,
   })
 }
 

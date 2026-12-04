@@ -85,7 +85,7 @@ import type { TableThemeName } from '../../components/table/three/tableTheme'
 import { isTableThemeName } from '../../components/table/three/tableThemePreference'
 import type { AnimeFixedTtsExecutor, AnimeSeat } from '../llm/animeFixedTtsExecutor'
 
-const MATCH_NAMES = { east: '四局场', hanchan: '八局场' }
+const MATCH_NAMES = { east: '无限局', hanchan: '无限局' }
 // 必须严格大于房主的 REMOTE_REQUEST_TIMEOUT_MS（25000ms）：房主在等待远端响应时
 // 会跳过普通快照广播，若两侧同为 25s，客户端看门狗恰好在房主 AI 接管/恢复广播
 // 落地前开枪重进（「对局权威连续静默」每 ~60s 循环），新 peerId 又打乱续局确认，
@@ -536,6 +536,22 @@ export function useVibeRemoteGame({
   // 让已经进入对局的新 Room 也能接收房主重放的 round_shuffle_start。
   let resumedShuffleRoom: VibeHubSDK.Room | null = null
   const resumedShuffleIds = new Set<string>()
+  let stopHostAiSeatWatch: (() => void) | null = null
+  let hostContinueBoundRoom: VibeHubSDK.Room | null = null
+  let handleHostRoomMessage: (message: unknown, fromPeerId: string) => void = () => {}
+  let hostContinueTimeout: ReturnType<typeof setTimeout> | null = null
+  function clearHostContinueTimeout() {
+    if (hostContinueTimeout != null) {
+      window.clearTimeout(hostContinueTimeout)
+      hostContinueTimeout = null
+    }
+  }
+  function clearHostMatchBindings() {
+    clearHostContinueTimeout()
+    stopHostAiSeatWatch?.()
+    stopHostAiSeatWatch = null
+    handleHostRoomMessage = () => {}
+  }
 
   watch(lobbySeats, (seats) => {
     if (!isHost.value || !hostGame.value) return
@@ -799,6 +815,7 @@ export function useVibeRemoteGame({
         // 临时诊断：定位「已确认，等待其他玩家」卡死——打印在等谁、谁已确认。
         console.log('[host] continue: ready=', hostReadyNext, 'live=', livePeers.join(','), 'confirmedSeats=', [...continueReadySeats].join(','), 'ai=', [...aiSeats].join(','))
         if (hostReadyNext && !advancingRound && allLiveSeatsConfirmed(liveSeats, aiSeats, continueReadySeats)) {
+          clearHostContinueTimeout()
           hostReadyNext = false
           continueReadySeats.clear()
           const currentGame = hostGame.value?.game
@@ -913,17 +930,48 @@ export function useVibeRemoteGame({
         }
       }
       // 等待确认期间有人被 AI 接管（掉线超时）→ 立即重新评估屏障，不能干等。
-      watch(() => hostGame.value?.aiControlledSeatsVersion.value ?? 0, () => maybeAdvanceRound())
+      // 返回大厅再开第 2 场时先清掉上一场的 watch 与续局超时定时器，防止重复挂载。
+      clearHostMatchBindings()
+      stopHostAiSeatWatch = watch(() => hostGame.value?.aiControlledSeatsVersion.value ?? 0, () => maybeAdvanceRound())
       continueAction = () => {
-        // 房主明确确认当前结算时，再事件驱动补发一次权威结算事实。客户端必须
-        // 先真正收到结算并发送 continue；不能因“20 秒未确认”就把在线真人转 AI
-        // 并越过其确认，造成客户端从东2直接跳到东3。
-        console.log('[host] 房主确认结算，单次补发当前权威事实；在线及恢复宽限中的真人必须明确确认')
+        // 房主明确确认当前结算时，再事件驱动补发一次权威结算事实。
+        console.log('[host] 房主确认结算，单次补发当前权威事实并启动超时自动放行保护')
         hostGame.value?.resendCurrentState()
         hostReadyNext = true
         maybeAdvanceRound()
+        // 若仍有未确认座位（例如有真人直接关闭网页或切后台失联），启动超时自动放行破死锁：
+        // 已有断线座位时 10s 自动推进；全员在线但未点继续时 25s 自动推进。
+        if (hostReadyNext && !advancingRound && hostContinueTimeout == null) {
+          const disconnected = hostGame.value?.getDisconnectedSeats()
+          const hasDisconnectedUnconfirmed = disconnected != null && [...disconnected].some((seat) => !continueReadySeats.has(seat))
+          const deadlineMs = hasDisconnectedUnconfirmed ? 10_000 : 25_000
+          hostContinueTimeout = window.setTimeout(() => {
+            hostContinueTimeout = null
+            if (!hostReadyNext || advancingRound || !hostGame.value) return
+            const remainingSeats = hostGame.value.getConfirmationSeats()
+            for (const seat of remainingSeats.values()) {
+              continueReadySeats.add(seat)
+            }
+            console.warn('[host] 结算确认超时，自动放行未确认座位进入下一局', {
+              autoConfirmedSeats: [...remainingSeats.values()],
+            })
+            maybeAdvanceRound()
+          }, deadlineMs)
+        }
       }
-      room.onMessage((message, fromPeerId) => {
+      finishMatchAction = () => {
+        const currentGame = hostGame.value?.game
+        if (!isHost.value || !currentGame || currentGame.matchFinished.value) return
+        if (currentGame.phase.value !== 'settled' || advancingRound) return
+        clearHostContinueTimeout()
+        hostReadyNext = false
+        continueReadySeats.clear()
+        activeRoundShuffle = null
+        restartActiveRoundShuffle = null
+        state.waitingNextRound.value = false
+        currentGame.finishMatch()
+      }
+      handleHostRoomMessage = (message, fromPeerId) => {
         if (isVibeLlmSpeechAck(message)) {
           vibeLlmSpeechBarrier.acknowledge(message, fromPeerId)
           return
@@ -947,7 +995,11 @@ export function useVibeRemoteGame({
           continueReadySeats.add(liveSeat)
           maybeAdvanceRound()
         }
-      })
+      }
+      if (hostContinueBoundRoom !== room) {
+        hostContinueBoundRoom = room
+        room.onMessage((message, fromPeerId) => handleHostRoomMessage(message, fromPeerId))
+      }
     },
     onClosed: () => {
       // 房主主动离开/解散房间（lobby_closed）：
@@ -1006,7 +1058,8 @@ export function useVibeRemoteGame({
   }
 
   // 动作发送：客户端走传输层；房主在 onStart 后改道本地引擎（房主自己就是权威）。
-  let sendAction: (message: RemotePlayerActionMessage) => void = (message) => transport.send(message)
+  const defaultSendAction = (message: RemotePlayerActionMessage) => { transport.send(message) }
+  let sendAction: (message: RemotePlayerActionMessage) => void = defaultSendAction
   let getCurrentClientRequestId: () => string | null = () => null
   const withCurrentRequestId = (message: RemotePlayerActionMessage): RemotePlayerActionMessage => {
     const requestId = getCurrentClientRequestId()
@@ -1268,6 +1321,7 @@ export function useVibeRemoteGame({
     getRuleset: () => (isCongyangRuleset() ? LOTUS_RULESET : undefined),
     getJokers: () => jokerTiles.value,
     getWildcards: () => wildcardTiles.value,
+    getFlipTile: () => flipTile.value,
   })
   const remoteUserKongs = computed<TileType[]>(() => {
     if (!user.value || !isUserTurn.value || !userDrewThisTurn.value) return []
@@ -1379,11 +1433,16 @@ export function useVibeRemoteGame({
     })
   })
   // 回合续接：客户端发 continue 给房主；房主直接推进本地引擎。
-  let continueAction: () => void = () => transport.send({
-    type: 'continue',
-    round: state.round.value,
-    authorityEpoch: requestCoordinator.getAuthorityEpoch(),
-  })
+  const defaultContinueAction = () => {
+    transport.send({
+      type: 'continue',
+      round: state.round.value,
+      authorityEpoch: requestCoordinator.getAuthorityEpoch(),
+    })
+  }
+  let continueAction: () => void = defaultContinueAction
+  const defaultFinishMatchAction = () => {}
+  let finishMatchAction: () => void = defaultFinishMatchAction
   getOpeningAuthorityEpoch = () => requestCoordinator.getAuthorityEpoch() ?? undefined
   const matchLifecycle = createRemoteMatchLifecycle({
     state,
@@ -1398,16 +1457,32 @@ export function useVibeRemoteGame({
     refreshRoom: () => {},
   })
   const { nextRound, returnToLobby: lifecycleReturnToLobby } = matchLifecycle
+  function finishMatch() {
+    finishMatchAction()
+  }
+  function finalizeHostReplayOnExit() {
+    if (!isHost.value || !hostReplayRecorder || hostReplayFinalized) return
+    const playersSnapshot = hostGame.value?.game.players
+    if (!playersSnapshot?.length) return
+    hostReplayFinalized = true
+    const standings = rankVibeMatchStandings(playersSnapshot.map(({ seat, name, score }) => ({ seat, name, score })))
+    hostReplayRecorder.finishAuto(standings.length ? standings : undefined)
+  }
   function returnToLobby() {
     resetWinEffectDedup()
     vibeLlmSpeechBarrier.cancel()
     getLocalTtsClient().cancel()
+    clearHostMatchBindings()
     if (isHost.value) {
+      finalizeHostReplayOnExit()
       const runner = hostGame.value
       runner?.game.returnToLobby()
       runner?.stop()
       hostGame.value = null
     }
+    sendAction = defaultSendAction
+    continueAction = defaultContinueAction
+    finishMatchAction = defaultFinishMatchAction
     lifecycleReturnToLobby()
     // “返回大厅”是回到当前房间大厅，不是离开房间。保留同一个 Room、transport
     // 和保存会话，房主可直接再次开始东风场。Room.onMessage 无退订能力；若这里
@@ -1451,7 +1526,9 @@ export function useVibeRemoteGame({
   let rejoinInFlight = false
 
   function waitForRejoinDelay(delay: number): Promise<void> {
-    return new Promise((resolve) => later(resolve, delay))
+    // 不能挂载在 clearTimers() 管理的计时器集合中：否则中途 clearTimers() 会清掉回调
+    // 而不 resolve Promise，导致 rejoinInFlight 永久卡死在 true。
+    return new Promise((resolve) => { window.setTimeout(resolve, delay) })
   }
 
   function restartRoomSession(reason: string) {
@@ -2195,6 +2272,7 @@ export function useVibeRemoteGame({
   }
 
   function closeConnection() {
+    clearHostMatchBindings()
     vibeLlmSpeechBarrier.cancel()
     getLocalTtsClient().cancel()
     transport.close()
@@ -2202,7 +2280,11 @@ export function useVibeRemoteGame({
     clearHostGoneTimer()
     clearSettlementRecoveryHand()
     clearAuthoritySilenceTimer()
+    sendAction = defaultSendAction
+    continueAction = defaultContinueAction
+    finishMatchAction = defaultFinishMatchAction
     hostGoneBoundRoom = null
+    hostContinueBoundRoom = null
     pinnedHostPeerId = null
     hostRecovering = false
   }
@@ -2214,6 +2296,10 @@ export function useVibeRemoteGame({
   }
 
   async function leaveRoom() {
+    finalizeHostReplayOnExit()
+    const statsEpoch = requestCoordinator.getAuthorityEpoch() ?? ''
+    if (statsEpoch) void statsRecorder.flushMatch(statsEpoch)
+    else statsRecorder.reset()
     hostGame.value?.stop()
     hostGame.value = null
     activeHostLlmRuntime = null
@@ -2221,9 +2307,7 @@ export function useVibeRemoteGame({
     plannedAiSeats.value = []
     closeConnection()
     resetAll()
-    // 未终局的对局不计入战绩：丢弃本场累计（终局前正常退出/房主解散都走这里）。
-    statsRecorder.reset()
-    roomSession.leaveRoom()
+    await roomSession.leaveRoom()
     // 主动退出房间 → 清除保存的会话：否则刷新页面、重新登录后 watch(vibeUser)
     // 会触发 resumeSession 自动加入旧房间（「退出了房间，登录后怎么又进旧房」）。
     clearSavedSession()
@@ -2269,12 +2353,10 @@ export function useVibeRemoteGame({
     configureAiSeats,
     configureTableTheme,
     async leaveRoom() {
-      await roomSession.leaveRoom()
-      clearSavedSession()
+      await leaveRoom()
     },
     async closeRoom() {
-      await roomSession.closeRoom()
-      clearSavedSession()
+      await closeRoom()
     },
   }
 
@@ -2327,6 +2409,6 @@ export function useVibeRemoteGame({
       },
     })), startGame: resetAll, selectTile, clearUserSelection, userDiscard, userPass, userPeng,
     userGangFromDiscard, userGang, userChi, userWindKong, userGreenDraw, userPaofeng, userRollDice, userStraightKong, userHu,
-    nextRound, returnToLobby, tileName, debugPreviewWin: () => {},
+    nextRound, finishMatch, returnToLobby, tileName, debugPreviewWin: () => {},
   })
 }

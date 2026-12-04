@@ -24,10 +24,18 @@ describe('场次推进', () => {
     })
   })
 
-  it('东四结束后结束东风场，半庄场则进入南一', () => {
-    const eastFour = { ...base, round: 4, dealer: 3, result: { winnerIndex: 1 } }
-    expect(advanceMatchState(eastFour)).toMatchObject({ round: 5, dealer: 0, finished: true })
-    expect(advanceMatchState({ ...eastFour, matchType: 'hanchan' })).toMatchObject({ round: 5, dealer: 0, finished: false })
+  it('无限局不设局数上限，超过 4 局、8 局以及负分时均不自动结束', () => {
+    const roundFour = { ...base, round: 4, dealer: 3, result: { winnerIndex: 1 } }
+    expect(advanceMatchState(roundFour)).toMatchObject({ round: 5, dealer: 0, honba: 0, finished: false })
+    expect(advanceMatchState({ ...roundFour, matchType: 'hanchan' })).toMatchObject({ round: 5, dealer: 0, honba: 0, finished: false })
+    expect(advanceMatchState({
+      ...base,
+      round: 8,
+      dealer: 3,
+      matchType: 'hanchan',
+      scores: [-1200, 3400, 2800, 3000],
+      result: { winnerIndex: 1 },
+    })).toMatchObject({ round: 9, dealer: 0, honba: 0, finished: false })
   })
 
   it('流局且庄家听牌 → 连庄（round/dealer 不变，honba+1）', () => {

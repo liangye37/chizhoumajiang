@@ -7,7 +7,7 @@ import { matchingCount, applyKongScore } from '../core/rules/rules'
 import { decideTurn as coreDecideTurn, decideClaim as coreDecideClaim } from '../core/controllers/ai'
 import { decideTurn as lotusDecideTurn, decideClaim as lotusDecideClaim, chooseDiscardIndex as lotusChooseDiscardIndex } from '../variants/lotus/lotusAi'
 import {
-  LOTUS_RULESET, evaluateBasePattern, windKong, waitingTiles as lotusWaitingTiles, type BasePattern, type ChiMeld,
+  LOTUS_RULESET, countKongMelds, evaluateBasePattern, windKong, waitingTiles as lotusWaitingTiles, type BasePattern, type ChiMeld,
 } from '../variants/lotus/lotusRules'
 import { hasReadyDiscard, projectKongBloom } from '../variants/lotus/kongProjection'
 import {
@@ -174,9 +174,14 @@ function remaining(input: DecisionInput, tile: TileType): number {
 
 /** 打出某张后的听口质量（听牌 + 听口明细 + 有效剩余）。 */
 function qualityOf(input: DecisionInput, after: TileType[], exposedMelds = input.exposedMelds) {
+  const jokers = jokersOf(input)
+  const substitutes = wildcardsOf(input)
   const progress = evaluateHandProgress(after, {
     exposedMelds,
-    wildcardTiles: isLotus(input) ? [...jokersOf(input), ...wildcardsOf(input)] : ['white'],
+    wildcardTiles: isLotus(input) ? [...jokers] : ['white'],
+    substituteTiles: isLotus(input) && jokers.length > 0 && substitutes.length > 0
+      ? { tiles: substitutes, asTile: jokers[0] }
+      : undefined,
     visibleTiles: input.visibleTiles ?? input.hand,
     waitingTiles: (tiles) => waitsOf(input, tiles, exposedMelds),
     specialHands: isLotus(input),
@@ -463,13 +468,16 @@ function turnCandidates(input: DecisionInput): Candidate[] {
   const currentReady = isLotus(input) && isTenpai(input, input.hand)
   // skipDraw：只允许出牌（§4.1；胡由控制器短路，杠非法）
   if (!skipDraw) {
-    input.melds.forEach((meld, meldIndex) => {
-      if (meld.type === 'peng' && input.hand.includes(meld.tile)) {
-        candidates.push(candidateOf(input, { id: `K${meldIndex + 1}`, label: `补杠${tileName(meld.tile)}`, action: { kind: 'added-kong', meldIndex } }))
-      }
-    })
+    if (!isLotus(input)) {
+      input.melds.forEach((meld, meldIndex) => {
+        if (meld.type === 'peng' && input.hand.includes(meld.tile)) {
+          candidates.push(candidateOf(input, { id: `K${meldIndex + 1}`, label: `补杠${tileName(meld.tile)}`, action: { kind: 'added-kong', meldIndex } }))
+        }
+      })
+    }
+    const canBloomOnKong = !isLotus(input) || countKongMelds(input.melds) >= 1
     for (const tile of concealedKongsOf(input)) {
-      const guaranteed = isLotus(input) && projectKongBloom({
+      const guaranteed = isLotus(input) && canBloomOnKong && projectKongBloom({
         kind: 'concealed-kong', hand: input.hand, exposedMelds: input.exposedMelds,
         jokers: jokersOf(input), tile, visibleTiles: input.visibleTiles,
       }).guaranteedKongBloom
@@ -478,7 +486,7 @@ function turnCandidates(input: DecisionInput): Candidate[] {
       }
     }
     if (isLotus(input) && windKong(input.hand, jokersOf(input))) {
-      const guaranteed = projectKongBloom({
+      const guaranteed = canBloomOnKong && projectKongBloom({
         kind: 'wind-kong', hand: input.hand, exposedMelds: input.exposedMelds,
         jokers: jokersOf(input), visibleTiles: input.visibleTiles,
       }).guaranteedKongBloom
@@ -651,7 +659,10 @@ function legalityKeyOf(action: CanonicalAction): string {
 }
 
 function concealedKongsOf(input: DecisionInput): TileType[] {
-  if (isLotus(input)) return LOTUS_RULESET.win.concealedKongs(input.hand, { jokers: jokersOf(input) })
+  if (isLotus(input)) {
+    const jokers = jokersOf(input)
+    return LOTUS_RULESET.win.concealedKongs(input.hand, { jokers }).filter((tile) => !jokers.includes(tile))
+  }
   return DEFAULT_RULESET.win.concealedKongs(input.hand)
 }
 

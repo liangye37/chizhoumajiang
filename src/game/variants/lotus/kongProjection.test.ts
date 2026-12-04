@@ -43,22 +43,33 @@ describe('杠后全听投影', () => {
     expect(result.guaranteedKongBloom).toBe(true)
   })
 
-  it.each(STYLES)('%s：大明杠、暗杠、风杠后全听时均直接博杠开', async (style) => {
+  it.each(STYLES)('%s：带暗杠全听直接直杠（×8），二杠且禁掷色子时直接暗杠博杠开', async (style) => {
     const fetchSpy = vi.fn(() => { throw new Error('全听强制策略不应请求 LLM') })
     vi.stubGlobal('fetch', fetchSpy)
     const llm = controller(style)
     const concealed = projection('concealed-kong')
-    const wind = projection('wind-kong')
     const exposed = projection('discard-gang')
 
+    // 池州麻将第 1 杠不补牌，但带暗杠且杠后 34 种全听 → 直接触发直杠（×8 必胜）
     await expect(llm.requestTurn({
       hand: concealed.hand, melds: [], exposedMelds: 0, kongBloom: false,
       skipDraw: false, isDealer: false, jokers: JOKERS, visibleTiles: concealed.visibleTiles,
-    })).resolves.toEqual({ kind: 'concealed-kong', tile: 's9' })
+    })).resolves.toEqual({ kind: 'straight-kong' })
+
+    // 已有 1 组杠且本拍不可掷色子（forbidDice），再暗杠会补尾牌且全听 → 直接暗杠
+    const secondKongHand: TileType[] = ['m1', 'm2', 'm3', 'p1', 'p2', 'p3', 'm4', 's9', 's9', 's9', 's9']
     await expect(llm.requestTurn({
-      hand: wind.hand, melds: [], exposedMelds: 0, kongBloom: false,
-      skipDraw: false, isDealer: false, jokers: JOKERS, visibleTiles: wind.visibleTiles,
-    })).resolves.toEqual({ kind: 'wind-kong' })
+      hand: secondKongHand,
+      melds: [{ type: 'gang', tile: 's1', tiles: ['s1', 's1', 's1', 's1'] }],
+      exposedMelds: 1,
+      kongBloom: false,
+      skipDraw: false,
+      forbidDice: true,
+      isDealer: false,
+      jokers: JOKERS,
+      visibleTiles: secondKongHand,
+    })).resolves.toEqual({ kind: 'concealed-kong', tile: 's9' })
+
     await expect(llm.requestDiscardHu({
       hand: exposed.hand, exposedMelds: 0, canPeng: true, canGang: true,
       tile: 's9', from: 1, dihu: false, chiOptions: [], jokers: JOKERS,

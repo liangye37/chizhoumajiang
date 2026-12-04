@@ -168,7 +168,7 @@ export function createLotusSettlement(options: LotusSettlementOptions) {
         ? (endOptions.sourceFrom ?? null)
         : null
       if (endOptions.caughtPaofengSeat != null) {
-        score.patterns.push({ label: '捉跑风（三倍包赔）', multiplier: 3 })
+        score.patterns.push({ label: '捉跑风（包赔）' })
       }
       const totalWon = endOptions.caughtPaofengSeat != null
         ? applyWinScore(state.players, winnerIndex, score.settlement, state.dealer.value, sourceIndex, endOptions.caughtPaofengSeat)
@@ -198,11 +198,18 @@ export function createLotusSettlement(options: LotusSettlementOptions) {
     },
     endDraw: (): RoundResult => {
       const tenpai = state.players
-        .map((player, playerIndex) => ({
-          playerIndex,
-        waits: ruleset.win.waitingTiles(player.hand, options.structuralMeldCount(playerIndex), { jokers: state.jokerTiles.value, jokerSubstitutes: state.wildcardTiles.value }),
-        }))
-        .filter((item) => item.waits.length > 0)
+        .map((player, playerIndex) => {
+          // 发动跑风的玩家已亮出将牌对子，手牌其余部分本身即完整面子，流局恒视为听牌。
+          if ((player.paofengPair?.length ?? 0) > 0) {
+            return { playerIndex, isTenpai: true }
+          }
+          const waits = ruleset.win.waitingTiles(player.hand, options.structuralMeldCount(playerIndex), {
+            jokers: state.jokerTiles.value,
+            jokerSubstitutes: state.wildcardTiles.value,
+          })
+          return { playerIndex, isTenpai: waits.length > 0 }
+        })
+        .filter((item) => item.isTenpai)
         .map((item) => item.playerIndex)
       return {
         draw: true,

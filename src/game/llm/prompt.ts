@@ -18,10 +18,11 @@ const RULE_SUMMARIES: Record<RuleCode, string> = {
     '无吃、无普通点炮胡；只可自摸或抢杠胡；杠上开花计番',
   ].join(''),
   'lotus-legacy': [
-    '池州麻将（翻钻）：翻出的牌面及其同序下一张均为钻牌，钻牌可代任意牌；',
-    '白板通常只能替代钻牌面或白板本身，若白板本身为钻则按钻牌处理；非钻白板可按牌效弃出，价值相近时优先保留；',
-    '仅可吃上家打出的牌；支持点炮胡、乱风杠、抢杠胡、杠上开花；',
-    '听任意（听口覆盖全部牌张，通常是单吊钻牌）只能自摸，点炮胡、地胡与抢杠胡均不成立；',
+    '池州麻将（翻钻）：开局翻出一张指示牌，其本身即为唯一钻牌，钻牌可代任意牌；',
+    '红中可替代钻牌原牌面使用，若红中本身为钻则按钻牌处理；非钻红中可按牌效打出或保留；',
+    '无吃牌、无补杠、无风杠、无普通点炮胡；仅可自摸、带杠掷色子（×4）或直杠（×8）；',
+    '发财非钻时可亮出并从牌尾补摸；第 1 次开杠不摸尾牌，第 2 次开杠起摸尾牌；不额外计杠上开花，明杠 +1 倍、暗杠 +2 倍；',
+    '剩最后 4 墩流局；跑风状态下若被捉跑风则由点炮/开杠者包赔；',
     '支持的特殊牌型：七对、十三幺、十三烂、七星十三烂',
   ].join(''),
 }
@@ -45,7 +46,7 @@ export function buildDecisionSystemPrompt(style: string, rules: { name:string; s
     'message 严禁提及或复述决策机制、内部标识及幕后说明。',
     '候选动作均已按当前玩法校验合法；当前玩法的规则摘要和候选特征是唯一权威事实。',
     '暗手不包含已成组的吃碰杠；副露/杠组会明确标注“碰、吃、明杠、暗杠”，不得仅因桌面共出现四张同牌就把碰误称为杠。',
-    '杠型必须按来源区分：响应别人弃牌只能是大明杠；自己暗手四张相同牌才是暗杠；已有碰组再补第四张是补杠；东南西北各一张是乱风杠。',
+    '杠型必须按来源区分：响应别人弃牌只能是大明杠；自己暗手四张相同牌才是暗杠；已有碰组再补第四张是补杠（池州翻钻不支持补杠与风杠）。',
     '决策优先级：硬规则与风险警告 > 保持听牌 > 特殊牌型听牌与有效剩余 > 默认参考 > 安全度与简化牌效。',
     '若其他候选没有被更高优先级特征明确证明更好，优先采用默认参考。',
     '只按当前玩法决策，严禁套用国标麻将、日麻或其他麻将规则；规则摘要未列出的特殊牌型一律视为不支持。',
@@ -165,12 +166,13 @@ export function buildPrompt(style: string, request: DecisionRequest): { system: 
   items.push(line('牌河', `你：「${discardText('self')}」｜上家：「${discardText('upper')}」｜对家：「${discardText('opposite')}」｜下家：「${discardText('lower')}」`))
   items.push(line('各家公开副露/杠组', `上家：「${meldsText('upper')}」｜对家：「${meldsText('opposite')}」｜下家：「${meldsText('lower')}」`))
   if (request.ruleCode === 'lotus-legacy') {
-    items.push(line('上家刚打', `「${state.upperLastDiscard ?? '（无）'}」（仅对上家较安全，不代表对其他玩家安全）`))
+    items.push(line('上家刚打', `「${state.upperLastDiscard ?? '（无）'}」（池州翻钻无普通点炮，仍需留意跑风与碰杠机会）`))
     const jokerText = state.jokerTiles.join('、') || '（无）'
-    const whiteRule = state.jokerTiles.includes('白板')
-      ? '白板当前也是钻牌，可代任意牌'
-      : '白板只能替代上述钻牌面或白板本身'
-    items.push(line('钻牌规则', `钻牌「${jokerText}」可代任意牌；${whiteRule}`))
+    const subTile = state.wildcardTiles[0] ?? '红中'
+    const subRule = state.jokerTiles.includes(subTile)
+      ? `${subTile}当前也是钻牌，可代任意牌`
+      : `${subTile}只能替代上述钻牌原牌面或${subTile}本身`
+    items.push(line('钻牌规则', `钻牌「${jokerText}」可代任意牌；${subRule}`))
   } else {
     items.push(line('癞子规则', '白板是本玩法的万能牌；弃牌无需考虑点炮风险'))
   }

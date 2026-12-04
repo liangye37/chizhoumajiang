@@ -204,6 +204,7 @@ export interface GamePort {
   /** 莲花麻将：从吃候选中选择第 chiIndex 组吃面子（现行玩法为 no-op）。 */
   /** 莲花麻将：暗杠（乱风杠）东南西北各 1 张（现行玩法为 no-op）。 */
   nextRound(options?: GameStartOptions): void
+  finishMatch(): void
   returnToLobby(): void
   tileName(tile: TileType): string
 }
@@ -260,7 +261,7 @@ export const GAME_PORT_STATE_KEYS = [
 export const GAME_PORT_ACTION_KEYS = [
   'startGame', 'selectTile', 'clearUserSelection', 'userDiscard', 'userPass', 'userPeng',
   'userGangFromDiscard', 'userGang', 'userHu',
-  'nextRound', 'returnToLobby', 'tileName',
+  'nextRound', 'finishMatch', 'returnToLobby', 'tileName',
 ] as const satisfies ReadonlyArray<GamePortActionKey>
 
 type MissingStateKeys = Exclude<GamePortStateKey, typeof GAME_PORT_STATE_KEYS[number]>

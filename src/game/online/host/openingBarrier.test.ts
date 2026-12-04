@@ -49,4 +49,17 @@ describe('hostOpeningBarrier', () => {
     barrier.markLocalReady(1, 0)
     await ready
   })
+
+  it('auto-releases after timeoutMs once host is ready if a remote peer stalls', async () => {
+    const barrier = createHostOpeningBarrier(() => ['peer-stalled'], 1000)
+    const ready = barrier.wait(2, 0)
+    barrier.markLocalReady(2, 0)
+    let done = false
+    void ready.then(() => { done = true })
+    await vi.advanceTimersByTimeAsync(999)
+    expect(done).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    await ready
+    expect(done).toBe(true)
+  })
 })

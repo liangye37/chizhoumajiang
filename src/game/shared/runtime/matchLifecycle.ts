@@ -47,6 +47,13 @@ export function createMatchLifecycle(options: MatchLifecycleOptions) {
     options.startGame(undefined, startOptions)
   }
 
+  function finishMatch() {
+    if (state.matchFinished.value || state.phase.value === 'lobby') return
+    options.clearTimers()
+    state.matchFinished.value = true
+    state.phase.value = 'finished'
+  }
+
   function returnToLobby() {
     options.clearTimers()
     state.phase.value = 'lobby'
@@ -59,5 +66,5 @@ export function createMatchLifecycle(options: MatchLifecycleOptions) {
     state.players.splice(0, state.players.length)
   }
 
-  return { nextRound, returnToLobby }
+  return { nextRound, finishMatch, returnToLobby }
 }

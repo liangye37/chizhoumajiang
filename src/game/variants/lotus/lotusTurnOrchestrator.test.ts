@@ -500,4 +500,121 @@ describe('莲花麻将四墩流局（7–8 张）', () => {
     expect(drawFor).toHaveBeenCalledTimes(1)
     expect(endDraw).toHaveBeenCalledTimes(1)
   })
+
+  it('直杠特殊胜利命中场内跑风者时触发捉跑风并清除 paofengSeat', async () => {
+    const state = createLotusGameState()
+    state.phase.value = 'thinking'
+    state.players.push(
+      player(0),
+      player(1, ['m1', 'm2', 'm3', 's1', 's2', 's3', 'p1', 'p2', 'p3', 'white']),
+      player(2),
+      player(3),
+    )
+    state.players[1].melds = [{ type: 'gang', tile: 'east', from: 0, tiles: ['east', 'east', 'east', 'east'] }]
+    state.jokerTiles.value = ['white']
+    state.paofengSeat.value = 0
+
+    const endGame = vi.fn()
+    const announce = vi.fn()
+    const controller: LotusController = {
+      requestTurn: async () => ({ kind: 'straight-kong' }),
+      requestDiscardHu: async () => ({ kind: 'pass' }),
+      requestClaim: async () => ({ kind: 'pass' }),
+      requestChi: async () => ({ kind: 'pass' }),
+      requestRobKong: async () => 'pass',
+    }
+    const tableContext: ActionContext = {
+      players: state.players,
+      currentPlayer: state.currentPlayer,
+      showTableAction: vi.fn(),
+      showScoreFlow: vi.fn(),
+      playSound: vi.fn(),
+    }
+    const orchestrator = createLotusTurnOrchestrator({
+      state,
+      controllers: [controller, controller, controller, controller],
+      tableContext,
+      structuralMeldCount: (seat) => state.players[seat].melds.length,
+      drawFor: async () => true,
+      performConcealedKong: async () => {},
+      performWindKong: async () => {},
+      declareAddedKong: () => undefined,
+      settleAddedKong: () => undefined,
+      discardTile: () => undefined,
+      endDraw: () => undefined,
+      endGame,
+      announce,
+      later: (callback) => { callback(); return 0 },
+    })
+
+    await orchestrator.beginTurn(1, { skipDraw: true, preDrawn: true })
+
+    expect(state.paofengSeat.value).toBeNull()
+    expect(endGame).toHaveBeenCalledWith(1, expect.objectContaining({
+      selfDraw: true,
+      straightKongWin: true,
+      caughtPaofengSeat: 0,
+    }))
+    expect(announce).toHaveBeenCalledWith('player-1 捉!', 'red')
+  })
+
+  it('发财补尾后自摸不触发杠上开花（kongBloom 恒为 false）', async () => {
+    const state = createLotusGameState()
+    state.phase.value = 'thinking'
+    state.players.push(
+      player(0, ['m1', 'm2', 'm3', 's1', 's2', 's3', 'p1', 'p2', 'p3', 'east', 'east', 'east', 's7', 'green']),
+      player(1),
+      player(2),
+      player(3),
+    )
+    state.jokerTiles.value = ['white']
+    state.wall.value = Array(20).fill('s7')
+
+    let turnCall = 0
+    const endGame = vi.fn()
+    const controller: LotusController = {
+      requestTurn: async () => {
+        turnCall += 1
+        return turnCall === 1 ? { kind: 'green-draw' } : { kind: 'win' }
+      },
+      requestDiscardHu: async () => ({ kind: 'pass' }),
+      requestClaim: async () => ({ kind: 'pass' }),
+      requestChi: async () => ({ kind: 'pass' }),
+      requestRobKong: async () => 'pass',
+    }
+    const tableContext: ActionContext = {
+      players: state.players,
+      currentPlayer: state.currentPlayer,
+      showTableAction: vi.fn(),
+      showScoreFlow: vi.fn(),
+      playSound: vi.fn(),
+    }
+    const orchestrator = createLotusTurnOrchestrator({
+      state,
+      controllers: [controller, controller, controller, controller],
+      tableContext,
+      structuralMeldCount: () => 0,
+      drawFor: async (seat) => {
+        state.players[seat].hand.push('s7')
+        state.players[seat].drawnTileIndex = state.players[seat].hand.length - 1
+        return true
+      },
+      performConcealedKong: async () => {},
+      performWindKong: async () => {},
+      declareAddedKong: () => undefined,
+      settleAddedKong: () => undefined,
+      discardTile: () => undefined,
+      endDraw: () => undefined,
+      endGame,
+      announce: () => {},
+      later: (callback) => { callback(); return 0 },
+    })
+
+    await orchestrator.beginTurn(0, { skipDraw: true, preDrawn: true })
+
+    expect(endGame).toHaveBeenCalledWith(0, expect.objectContaining({
+      selfDraw: true,
+      kongBloom: false,
+    }))
+  })
 })

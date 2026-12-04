@@ -51,10 +51,11 @@ describe('回放列表文案', () => {
   })
 
   it('局数与巡目', () => {
-    expect(roundLabelFor(1, 'east')).toBe('东1局')
-    expect(roundLabelFor(4, 'east')).toBe('东4局')
-    expect(roundLabelFor(5, 'hanchan')).toBe('南1局')
-    expect(roundLabelFor(8, 'hanchan')).toBe('南4局')
+    expect(roundLabelFor(1, 'east')).toBe('第1局')
+    expect(roundLabelFor(4, 'east')).toBe('第4局')
+    expect(roundLabelFor(5, 'hanchan')).toBe('第5局')
+    expect(roundLabelFor(8, 'hanchan')).toBe('第8局')
+    expect(roundLabelFor(12, 'east')).toBe('第12局')
     expect(formatTurn(1)).toBe('1巡')
     expect(formatTurn(12)).toBe('12巡')
     expect(formatTurn(0)).toBe('1巡')

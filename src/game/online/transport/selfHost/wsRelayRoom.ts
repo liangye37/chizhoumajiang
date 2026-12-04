@@ -5,6 +5,7 @@ import type { SignalingConnection } from './selfHostSignaling'
 
 export function createWsRelayRoom(signaling: SignalingConnection): VibeHubSDK.Room {
   const isHost = signaling.peerId === signaling.hostId
+  let currentHostId = signaling.hostId
   const messageHandlers: Array<(message: unknown, fromPeerId: string) => void> = []
   const peerHandlers: Array<(event: VibeHubSDK.PeerEvent) => void> = []
   const openPeers = new Set<string>()
@@ -32,6 +33,28 @@ export function createWsRelayRoom(signaling: SignalingConnection): VibeHubSDK.Ro
     if (left) return
     if (event.type === 'relay') {
       emitMessage(event.data, event.from)
+    } else if (event.type === 'welcome') {
+      currentHostId = event.hostId
+      const nextPeers = new Set<string>()
+      if (isHost) {
+        for (const member of event.members) {
+          if (member !== signaling.peerId) nextPeers.add(member)
+        }
+      } else if (event.hostId && event.hostId !== signaling.peerId) {
+        nextPeers.add(event.hostId)
+      }
+      for (const peerId of [...openPeers]) {
+        if (!nextPeers.has(peerId)) {
+          openPeers.delete(peerId)
+          emitPeer({ type: 'leave', id: peerId })
+        }
+      }
+      for (const peerId of nextPeers) {
+        if (!openPeers.has(peerId)) {
+          openPeers.add(peerId)
+          emitPeer({ type: 'join', id: peerId })
+        }
+      }
     } else if (event.type === 'peer_join') {
       if (isHost && event.peerId !== signaling.peerId && !openPeers.has(event.peerId)) {
         openPeers.add(event.peerId)
@@ -68,7 +91,7 @@ export function createWsRelayRoom(signaling: SignalingConnection): VibeHubSDK.Ro
     peerId: signaling.peerId,
     topology: 'host',
     isHost,
-    hostId: signaling.hostId,
+    get hostId() { return currentHostId },
     data: {} as VibeHubSDK.DataStore,
     state: {} as VibeHubSDK.StateManager,
     sync: {} as VibeHubSDK.SnapshotInterpolator,

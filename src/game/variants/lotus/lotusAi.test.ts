@@ -74,10 +74,10 @@ describe('莲花麻将 AI 回合决策', () => {
     const decision = decideTurn(turnView(hand))
     expect(decision.kind).toBe('discard')
   })
-  it('精牌可以按普通牌面暗杠', () => {
+  it('AI 策略保留钻牌，不把 4 张钻牌拆成暗杠（规则层仍允许暗杠）', () => {
     const hand: TileType[] = ['white', 'white', 'white', 'white', 'm2', 'm3']
     const decision = decideTurn(turnView(hand, [], 0, false, ['north', 'white']))
-    expect(decision).toEqual({ kind: 'concealed-kong', tile: 'white' })
+    expect(decision.kind).toBe('discard')
   })
 
   it('公开牌河中已经出现较多的牌优先作为安全弃牌', () => {
@@ -264,5 +264,23 @@ describe('莲花麻将 AI 特殊牌型潜力', () => {
       publicTiles: ['s1', 's1', 's1'],
     })
     expect(hand[index]).toBe('s1')
+  })
+
+  it('不暗杠自己的钻牌，也不明杠他人打出的钻牌', () => {
+    const handWith4Jokers: TileType[] = ['m4', 'm4', 'm4', 'm4', 'm1', 'm9', 'p2', 'p5', 'p8', 's1', 's4', 's7', 'east', 'south']
+    const turnDecision = decideTurn({ ...turnView(handWith4Jokers, [], 0), jokers: ['m4'] })
+    expect(turnDecision.kind).not.toBe('concealed-kong')
+
+    const claimDecision = decideClaim({
+      hand: ['m4', 'm4', 'm4', 'm1', 'm9', 'p2', 'p5', 'p8', 's1', 's4', 's7', 'east', 'south'],
+      exposedMelds: 0,
+      canPeng: true,
+      canGang: true,
+      tile: 'm4',
+      from: 1,
+      chiOptions: [],
+      jokers: ['m4'],
+    })
+    expect(claimDecision.kind).not.toBe('gang')
   })
 })

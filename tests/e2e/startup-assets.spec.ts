@@ -20,7 +20,7 @@ test('a missing game asset holds the lobby, retry resumes the download', async (
   await expect(splash.getByRole('progressbar')).not.toHaveJSProperty('value', 100)
   available = true
   await splash.getByRole('button', { name: '重新加载' }).click()
-  await expect(page.getByRole('button', { name: /开始东风场/ })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('button', { name: /开始对局/ })).toBeVisible({ timeout: 20_000 })
   expect(earlierAssetRequests).toBe(1)
 })
 
@@ -80,7 +80,7 @@ test('a production release opens a match using its cache on a second visit', asy
       }
     } finally { release() }
     await page.setViewportSize({ width: 1280, height: 800 })
-    const start = page.getByRole('button', { name: /开始东风场/ })
+    const start = page.getByRole('button', { name: /开始对局/ })
     await expect(start).toBeVisible({ timeout: 20_000 })
     expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toContain(base + 'game-assets-sw.js')
     denyGameAssets = true

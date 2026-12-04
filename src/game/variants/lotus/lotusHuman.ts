@@ -21,7 +21,7 @@ interface LotusHumanOptions {
   stopCountdown(): void
   startTurnCountdown(): void
   discardTile(playerIndex: number, handIndex: number): unknown
-  beginTurn(playerIndex: number, options: { fromTail: true }): unknown
+  beginTurn(playerIndex: number, options: { fromTail?: boolean; skipDraw?: boolean }): unknown
   endGame(winnerIndex: number, options?: LotusEndGameOptions): unknown
   announce(text: string, tone?: string): void
   playSound(name: string, volume?: number): unknown
@@ -81,10 +81,12 @@ export function createLotusHuman(options: LotusHumanOptions) {
     const prompt = state.actionPrompt.value
     if (prompt?.type !== 'claim' || !prompt.canGang) return
     options.stopCountdown()
+    const user = options.getUser()
+    const hadKongBefore = (user?.melds ?? []).some((meld) => meld.type === 'gang' || meld.type === 'angang')
     performDiscardGang(options.tableContext, 0, prompt.tile, prompt.from)
     state.actionPrompt.value = null
     state.userDrewThisTurn.value = false
-    options.later(() => { options.beginTurn(0, { fromTail: true }) }, 350)
+    options.later(() => { options.beginTurn(0, hadKongBefore ? { fromTail: true } : { skipDraw: true }) }, 350)
   }
 
   function userGang(tile = options.getUserKongs()[0]) {

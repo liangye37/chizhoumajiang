@@ -240,10 +240,6 @@ onBeforeUnmount(() => {
     delete actionCueLabWindow.__setTableActionCueLab
   }
 })
-// 移动端翻钻指示牌折叠为小徽章，点击展开二骰/钻牌说明（桌面端始终完整显示）。
-const flipOpen = ref(false)
-// 每局翻钻牌变化时复位折叠状态，避免跨局残留展开。
-watch(() => props.flipTile, () => { flipOpen.value = false })
 const touchStarts = new Map<number, { index: number; x: number; y: number; startedAt: number }>()
 let lastTouchTap = { index: -1, time: 0 }
 let suppressTileClickUntil = 0
@@ -288,15 +284,6 @@ const tableConcealedData = computed(() => tableSeatCounts.value.map((entry) => e
 const tableFaceCountsData = computed(() => tableSeatCounts.value.map((entry) => entry.faces).join(','))
 const tableDiscardsData = computed(() => tableSeatCounts.value.map((entry) => entry.discards).join(','))
 const tableMeldTilesData = computed(() => tableSeatCounts.value.map((entry) => entry.meldTiles).join(','))
-const jokerGuide = computed(() => {
-  if (!props.flipTile || !props.jokerTiles?.length) return null
-  const precisionNames = props.jokerTiles.map(tileName).join('、')
-  const substitutes = props.wildcardTiles?.length ? props.wildcardTiles : ['red' as TileType]
-  return {
-    precision: precisionNames,
-    wildcard: [...new Set([...props.jokerTiles, ...substitutes])].map(tileName).join('、'),
-  }
-})
 // 摸牌位：手牌比基准（13 - 3×非花副露数）多一张时，把多出的那张视为「摸牌」并留间隙。
 // 与 3D 牌桌 tableTilePresenter 规则一致：drawnTileIndex 有效时用它，否则取末张。
 // 覆盖 14/11/8/5/2 张（副露 0-4 副）场景——碰/杠后跳摸时 drawnTileIndex 为 -1，也要据此留间隙。
@@ -633,7 +620,6 @@ function onAvatarError(entry: GamePlayer) {
           </template>
           <template v-else>
             <button v-if="userKongs.length" class="action action-badge action-gang primary" :class="{ 'action-wide': kongPickerOpen }" data-action-role="primary" @click="toggleKongPicker"><b>{{ kongPickerOpen ? '取消' : '杠' }}</b></button>
-            <button v-if="userHasWindKong" class="action action-badge action-gang action-wide primary" data-action-role="primary" @click="$emit('windKong')"><b>风杠</b></button>
             <button v-if="userCanGreenDraw" class="action action-badge action-green-draw action-wide primary" data-action-role="primary" @click="$emit('greenDraw')"><b>发财</b></button>
             <button v-if="userCanPaofeng" class="action action-badge action-paofeng action-wide primary" data-action-role="major" @click="$emit('paofeng')">
               <svg class="action-badge-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -739,36 +725,8 @@ function onAvatarError(entry: GamePlayer) {
   font-weight: 600;
   color: #f3e5c3;
 }
-.flip-indicator-body {
-  display: grid;
-  gap: 5px;
-}
-/* 展开提示箭头：桌面端常显完整卡片，无需提示 */
-.flip-chevron {
-  display: none;
-  font-style: normal;
-  font-size: 10px;
-  color: #ffd966;
-  transition: transform 0.2s;
-}
-.flip-open .flip-chevron {
-  transform: rotate(180deg);
-}
-.joker-guide {
-  display: grid;
-  gap: 3px;
-  color: #f7ebd2;
-  font-size: 12px;
-  line-height: 1.45;
-  white-space: nowrap;
-}
-.joker-guide strong {
-  color: #7ce6ff;
-  font-weight: 800;
-}
 
-/* 移动端（窄屏/矮屏）：翻钻指示牌折叠为一行小徽章，不遮挡任何座位；
-   点击徽章展开二骰/钻牌说明（.flip-open），再点收起。 */
+/* 移动端（窄屏/矮屏）：翻钻指示牌紧凑展示，不遮挡任何座位。 */
 @media (hover: none) and (pointer: coarse) and (orientation: landscape),
        (orientation: landscape) and (max-width: 1024px) and (max-height: 460px) {
   .flip-indicator {
@@ -782,7 +740,6 @@ function onAvatarError(entry: GamePlayer) {
     gap: 2px;
     padding: 3px 6px;
     border-radius: 8px;
-    cursor: pointer;
   }
   .flip-indicator-head { min-width: 0; flex-wrap: nowrap; gap: 3px; }
   .flip-indicator-head > span { font-size: 12px; letter-spacing: 1px; }
@@ -791,17 +748,9 @@ function onAvatarError(entry: GamePlayer) {
     top: 0;
   }
   .flip-indicator-head > em { flex: 0 0 auto; font-size: 11px; white-space: nowrap; }
-  .flip-chevron { display: block; }
-  .flip-indicator-body { display: none; }
-  .flip-open .flip-indicator-body {
-    display: grid;
-    gap: 3px;
-  }
-  .joker-guide { font-size: 10px; }
-  .joker-guide div { max-width: 150px; white-space: normal; }
 }
 
-/* 平板（≥1024×768）：翻钻指示牌回到桌面「常显完整卡片、不折叠」 */
+/* 平板（≥1024×768）：翻钻指示牌回到桌面标准尺寸 */
 @container (min-width: 1024px) and (min-height: 768px) {
   .flip-indicator {
     top: max(5%, calc(var(--safe-top) + var(--topbar-height) + var(--hud-gap)));
@@ -817,10 +766,6 @@ function onAvatarError(entry: GamePlayer) {
   .flip-indicator-head > span { font-size: 14px; letter-spacing: 2px; }
   .flip-indicator-head > .mahjong-tile.small { --tile-width: clamp(20px, 2.15vw, 33px); }
   .flip-indicator-head > em { font-size: 13px; }
-  .flip-chevron { display: none; }
-  .flip-indicator-body { display: grid; }
-  .joker-guide { font-size: 11px; }
-  .joker-guide div { max-width: none; white-space: nowrap; }
 }
 
 .chi-option-tiles { display: inline-flex; gap: 2px; margin-left: 4px; vertical-align: middle; }

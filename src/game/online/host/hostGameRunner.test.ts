@@ -963,4 +963,90 @@ describe('startHostGame 无头权威', () => {
     expect(runner.aiControlledSeats.has(1)).toBe(false)
     runner.stop()
   }, 20000)
+
+  it('发牌过渡阶段不向远端连发中间态快照，且非结算期静默探活能收到定向快照', async () => {
+    stubWindow()
+    const room = createMockVibeRoom(true)
+    const runner = startHostGame<LotusController>({
+      room,
+      rulesetId: 'lotus-legacy',
+      mode: 'east',
+      seatByPeer: new Map([['peer-1', 1]]),
+      createController: () => new LotusAiController(),
+      createGame: (controllers) => useLotusGame({
+        remoteControllers: controllers,
+        playSound: () => {},
+        playSoundAndWait: async () => {},
+        countdownEnabled: false,
+        headless: true,
+      }),
+      onLocalSnapshot: () => {},
+      onLocalEvent: () => {},
+    })
+    await vi.advanceTimersByTimeAsync(1000)
+
+    const dealingSnapshots = room.sent.filter(({ message }) => (
+      (message as { kind?: string; phase?: string }).kind === 'state_snapshot'
+      && (message as { phase?: string }).phase === 'dealing'
+    ))
+    expect(dealingSnapshots).toHaveLength(0)
+
+    room.sent.splice(0)
+    runner.game.phase.value = 'thinking'
+    room.emit('peer-1', {
+      type: 'settlement_sync_request',
+      authorityEpoch: runner.authorityEpoch,
+      round: runner.game.round.value,
+      honba: runner.game.honba.value,
+    })
+    const directed = room.sent.find(({ message, to }) => (
+      to === 'peer-1' && (message as { kind?: string }).kind === 'state_snapshot'
+    ))
+    expect(directed).toBeTruthy()
+    runner.stop()
+  })
+
+  it('房主调用 finishMatch 主动结束本场时，向全员广播 match_finished 与终局快照', async () => {
+    stubWindow()
+    const room = createMockVibeRoom(true)
+    const localSnapshots: Array<{ phase: string; matchFinished: boolean }> = []
+    const runner = startHostGame<LotusController>({
+      room,
+      rulesetId: 'lotus-legacy',
+      mode: 'east',
+      seatByPeer: new Map([['peer-1', 1]]),
+      createController: () => new LotusAiController(),
+      createGame: (controllers) => useLotusGame({
+        remoteControllers: controllers,
+        playSound: () => {},
+        playSoundAndWait: async () => {},
+        countdownEnabled: false,
+        headless: true,
+      }),
+      onLocalSnapshot: (snapshot) => {
+        localSnapshots.push({ phase: snapshot.phase, matchFinished: snapshot.matchFinished })
+      },
+      onLocalEvent: () => {},
+    })
+    await vi.advanceTimersByTimeAsync(1000)
+
+    room.sent.splice(0)
+    localSnapshots.splice(0)
+    runner.game.finishMatch()
+    await Promise.resolve()
+
+    const matchFinishedMsg = room.sent.find(({ message, to }) => (
+      to === undefined && (message as { kind?: string }).kind === 'match_finished'
+    ))
+    const peerFinishedSnapshot = room.sent.find(({ message, to }) => (
+      to === 'peer-1'
+      && (message as { kind?: string }).kind === 'state_snapshot'
+      && (message as { phase?: string }).phase === 'finished'
+      && (message as { matchFinished?: boolean }).matchFinished === true
+    ))
+    expect(matchFinishedMsg).toBeTruthy()
+    expect(peerFinishedSnapshot).toBeTruthy()
+    expect(localSnapshots.some((snap) => snap.phase === 'finished' && snap.matchFinished)).toBe(true)
+    runner.stop()
+  })
 })

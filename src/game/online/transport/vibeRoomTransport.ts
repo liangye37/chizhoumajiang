@@ -74,16 +74,19 @@ function fromBase64(text: string): Uint8Array {
   return bytes
 }
 
-function chunkEnvelope(text: string): ChunkMail[] {
+const WS_RELAY_CHUNK_LIMIT_BYTES = 80_000
+const MAX_CHUNK_PARTS = 256
+
+function chunkEnvelope(text: string, limitBytes = CHUNK_LIMIT_BYTES): ChunkMail[] {
   const bytes = new TextEncoder().encode(text)
-  if (bytes.length <= CHUNK_LIMIT_BYTES) return []
-  const total = Math.ceil(bytes.length / CHUNK_LIMIT_BYTES)
+  if (bytes.length <= limitBytes) return []
+  const total = Math.ceil(bytes.length / limitBytes)
   const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
   const parts: ChunkMail[] = []
   for (let index = 0; index < total; index += 1) {
     parts.push({
       kind: CHUNK_KIND, id, index, total,
-      data: toBase64(bytes.subarray(index * CHUNK_LIMIT_BYTES, (index + 1) * CHUNK_LIMIT_BYTES)),
+      data: toBase64(bytes.subarray(index * limitBytes, (index + 1) * limitBytes)),
     })
   }
   return parts
@@ -145,8 +148,9 @@ export function sendChunked(room: VibeHubSDK.Room, message: object, to?: string)
   const isWsRelay = Boolean((room as { __wsRelay?: boolean }).__wsRelay)
   const text = JSON.stringify(wire)
   const bytes = new TextEncoder().encode(text).length
-  // 直连 WebSocket（Cloudflare / 局域网一体服）单帧支持至 1MB，无需按 VibeHub SDK 的 4KB 上限做 Base64 分片。
-  const parts = isWsRelay ? [] : chunkEnvelope(text)
+  // 直连 WebSocket（Cloudflare 128 KiB 上限 / 局域网一体服）常规包单帧直发零分片开销，
+  // 仅当超 80 KiB（如超大牌谱或终局回执）时安全分片，防止触碰 Worker 128 KiB 上限被 1009 断开。
+  const parts = chunkEnvelope(text, isWsRelay ? WS_RELAY_CHUNK_LIMIT_BYTES : CHUNK_LIMIT_BYTES)
   if (parts.length) {
     if (TRANSPORT_DIAG) {
       console.log(`[transport] 大包分片 kind=${String(wire.kind)} bytes=${bytes} chunks=${parts.length} to=${to ?? 'all'}`)
@@ -171,18 +175,28 @@ const completedChunks = new Map<string, { value: unknown; at: number }>()
  * 幂等拆包：非分片消息原样返回；分片未集齐返回 null；集齐（或已被另一侧重组过）返回重组结果。
  * 两个订阅者（传输层、房间会话）先后调用都能拿到同一个对象。
  */
-export function unwrapChunk(message: unknown): unknown | null {
+export function unwrapChunk(message: unknown, fromPeerId?: string): unknown | null {
   const chunk = message as Partial<ChunkMail> | null
   if (!chunk || chunk.kind !== CHUNK_KIND || typeof chunk.data !== 'string'
     || typeof chunk.id !== 'string' || !Number.isInteger(chunk.index) || !Number.isInteger(chunk.total)) {
     return message
   }
-  const cached = completedChunks.get(chunk.id)
+  if (chunk.total < 1 || chunk.total > MAX_CHUNK_PARTS || chunk.index < 0 || chunk.index >= chunk.total) {
+    return null
+  }
+  const assemblyKey = fromPeerId ? `${fromPeerId}:${chunk.id}` : chunk.id
+  const cached = completedChunks.get(assemblyKey)
   if (cached) return cached.value
-  const entry = assemblies.get(chunk.id)
+  let decodedPart: Uint8Array
+  try {
+    decodedPart = fromBase64(chunk.data)
+  } catch {
+    return null
+  }
+  const entry = assemblies.get(assemblyKey)
     ?? { total: chunk.total, parts: new Map<number, Uint8Array>(), at: Date.now() }
-  if (!assemblies.has(chunk.id)) assemblies.set(chunk.id, entry)
-  entry.parts.set(chunk.index, fromBase64(chunk.data))
+  if (!assemblies.has(assemblyKey)) assemblies.set(assemblyKey, entry)
+  entry.parts.set(chunk.index, decodedPart)
   entry.at = Date.now()
   const now = Date.now()
   for (const [id, item] of assemblies) {
@@ -192,7 +206,7 @@ export function unwrapChunk(message: unknown): unknown | null {
     if (now - item.at > CHUNK_ASSEMBLY_TTL_MS) completedChunks.delete(id)
   }
   if (entry.parts.size < entry.total) return null
-  assemblies.delete(chunk.id)
+  assemblies.delete(assemblyKey)
   const parts: Uint8Array[] = []
   let length = 0
   for (let index = 0; index < entry.total; index += 1) {
@@ -209,7 +223,7 @@ export function unwrapChunk(message: unknown): unknown | null {
   }
   try {
     const value = JSON.parse(new TextDecoder().decode(joined)) as unknown
-    completedChunks.set(chunk.id, { value, at: Date.now() })
+    completedChunks.set(assemblyKey, { value, at: Date.now() })
     return value
   } catch (error) {
     console.warn(`[transport] 分片重组失败 id=${chunk.id}: ${String(error).slice(0, 120)}`)
@@ -273,7 +287,7 @@ export function createVibeRoomTransport({
       // 收到房主消息即可证明当前可靠通道可用。
       clearReconnectingConfirm()
       // 大包分片：先重组，未集齐时不进业务层（分片不参与 kind 诊断/信号判定之外的逻辑）。
-      const payload = unwrapChunk(message)
+      const payload = unwrapChunk(message, fromPeerId)
       if (payload === null) return
       // 诊断：只记录消息类型与来源方向，不记录牌面/内容/凭据。用于判定
       // 「房主已发出、客户端 SDK 未投递」与「客户端收到但被业务门禁丢弃」。
@@ -325,6 +339,21 @@ export function createVibeRoomTransport({
           updateSignalQuality()
         } else {
           relayPeers.delete(event.id)
+        }
+      } else if (event.type === 'leave') {
+        relayPeers.delete(event.id)
+        if (room.peerId !== room.hostId && event.id === room.hostId) {
+          clearReconnectingConfirm()
+          status.value = 'reconnecting'
+          if (hostRecoveryTimer == null) {
+            hostRecoveryTimer = setTimeout(() => {
+              hostRecoveryTimer = null
+              if (boundRoom !== room || hostRecoveryEscalated) return
+              hostRecoveryEscalated = true
+              console.warn('[transport] 房主通道离开超时，升级为完整房间重进')
+              onHostConnectionLost?.()
+            }, 8000)
+          }
         }
       } else if (event.type === 'join' || event.type === 'connecting') {
         clearReconnectingConfirm()

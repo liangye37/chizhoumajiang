@@ -110,7 +110,7 @@ test('逐阶段记录骰子、翻精、牌山与发牌动画', async ({ browser 
     await enterRemoteLobby(host, '视觉房主', APP)
     await host.getByRole('button', { name: '创建房间' }).click()
     await host.locator('.game-settings button', { hasText: '玩法' }).click()
-    await host.getByRole('button', { name: /莲花麻将/ }).click()
+    await host.getByRole('button', { name: /池州麻将/ }).click()
     await host.getByRole('button', { name: '确定' }).click()
     await host.getByRole('button', { name: '确认创建' }).click()
     await acceptDisclaimerIfShown(host)

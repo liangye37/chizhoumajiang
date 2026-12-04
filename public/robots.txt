@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://lianhuaguangdongmahjong.guoguo-labs.online/sitemap.xml
+Sitemap: https://mj.liangye.asia/sitemap.xml

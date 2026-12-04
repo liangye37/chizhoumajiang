@@ -54,4 +54,25 @@ describe('莲花麻将听牌提示', () => {
     expect(selectors.userCurrentWaits.value?.any).toBe(false)
     expect(selectors.userCurrentWaits.value?.tiles.length).toBeGreaterThan(0)
   })
+
+  it('可见剩余张数扣除 flipTile、各家 greenDiscards 与 paofengPair', () => {
+    const state = createLotusGameState()
+    state.flipTile.value = 'east'
+    state.jokerTiles.value = ['south']
+    state.wildcardTiles.value = ['red']
+    state.phase.value = 'discard'
+    state.players.push(
+      player(0, ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'p2', 'p3', 'p4', 's7', 's7', 's7', 'east']),
+      { ...player(1), paofengPair: ['south', 'east'] },
+      { ...player(2), greenDiscards: ['green'] },
+      player(3),
+    )
+    const selectors = createLotusSelectors(state)
+    const eastWait = selectors.userCurrentWaits.value?.tiles.find((item) => item.tile === 'east')
+    // 4 张东风 - 自己手牌 1 - 翻钻指示牌 1 - 他家跑风对子 1 = 仅剩 1 张
+    expect(eastWait?.remaining).toBe(1)
+    const southWait = selectors.userCurrentWaits.value?.tiles.find((item) => item.tile === 'south')
+    // 4 张南风 - 他家跑风对子 1 = 剩 3 张
+    expect(southWait?.remaining).toBe(3)
+  })
 })

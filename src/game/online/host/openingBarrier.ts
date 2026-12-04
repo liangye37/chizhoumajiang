@@ -14,17 +14,25 @@ export interface HostOpeningBarrier {
 
 export function createHostOpeningBarrier(
   getLivePeerIds: () => string[],
-  // 保留参数以兼容现有调用方；它不再是放行逻辑的兜底。
-  // 房主 viewer 未 ready 时绝不能让权威引擎先进入首回合。
-  _timeoutMs = 60000,
+  // 房主 viewer 未 ready 前绝不提前放行；房主 ready 后超过 timeoutMs 若仍有远端卡死则自动放行破死锁。
+  timeoutMs = 15000,
 ): HostOpeningBarrier {
   let activeRound = -1
   let activeHonba = -1
   let localReady = false
   let peerReady = new Set<string>()
   let resolveWait: (() => void) | null = null
+  let peerTimeout: ReturnType<typeof setTimeout> | null = null
+
+  function clearTimeoutTimer() {
+    if (peerTimeout != null) {
+      clearTimeout(peerTimeout)
+      peerTimeout = null
+    }
+  }
 
   function clearWait() {
+    clearTimeoutTimer()
     resolveWait = null
   }
 
@@ -34,10 +42,22 @@ export function createHostOpeningBarrier(
     resolve?.()
   }
 
+  function armPeerTimeout() {
+    if (peerTimeout != null || !resolveWait || timeoutMs <= 0) return
+    peerTimeout = setTimeout(() => {
+      peerTimeout = null
+      finish()
+    }, timeoutMs)
+  }
+
   function maybeFinish() {
     if (!localReady) return
     const livePeers = getLivePeerIds()
-    if (livePeers.every((peerId) => peerReady.has(peerId))) finish()
+    if (livePeers.every((peerId) => peerReady.has(peerId))) {
+      finish()
+    } else {
+      armPeerTimeout()
+    }
   }
 
   function wait(round: number, honba: number) {

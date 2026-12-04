@@ -202,4 +202,36 @@ describe('committedShuffle 纯函数', () => {
     expect(onTimeout).toHaveBeenCalledWith([1])
     vi.useRealTimers()
   })
+
+  it('洗牌基于揭晓的真实 seeds 混合，且完成后清除超时计时器不再误报 onTimeout', async () => {
+    const room = createMockVibeRoom(true)
+    const onComplete = vi.fn()
+    const onTimeout = vi.fn()
+    const tiles = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'p1', 'p2'] as const
+    const peerCommitment = await hashSeed('1:peer-seed')
+    runCommittedShuffle({
+      room,
+      roundId: 'round-real-seed',
+      seatCount: 2,
+      mySeat: 0,
+      seatByPeer: new Map([['host-peer', 0], ['peer-1', 1]]),
+      tiles,
+      randomSeed: () => 'host-seed',
+      timeoutMs: 80,
+      onComplete,
+      onTimeout,
+    })
+    await vi.waitFor(() => expect(room.sent.some((entry) => (entry.message as { type?: string }).type === 'shuffle_commit')).toBe(true))
+    room.emit('peer-1', { type: 'shuffle_commit', roundId: 'round-real-seed', seat: 1, commitment: peerCommitment })
+    room.emit('peer-1', { type: 'shuffle_reveal', roundId: 'round-real-seed', seat: 1, seed: 'peer-seed' })
+    await vi.waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1))
+
+    const expectedCombined = combineSeeds(['0:host-seed', '1:peer-seed'])
+    expect(onComplete.mock.calls[0][0]).toEqual(shuffleTiles(tiles, expectedCombined))
+    expect(onComplete.mock.calls[0][1]).toEqual(deriveDice(`${expectedCombined}:first`))
+    expect(onComplete.mock.calls[0][2]).toEqual(deriveDice(`${expectedCombined}:second`))
+
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    expect(onTimeout).not.toHaveBeenCalled()
+  })
 })

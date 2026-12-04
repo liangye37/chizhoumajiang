@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -27,6 +27,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Unit tests
+        run: pnpm test
       - name: Build
         env:
           VITE_SELF_HOST_SIGNALING: ${{ vars.VITE_SELF_HOST_SIGNALING || 'wss://relay.liangye.asia/signal' }}

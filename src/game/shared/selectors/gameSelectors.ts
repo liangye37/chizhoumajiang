@@ -42,6 +42,8 @@ interface RuleSelectorOptions {
   matchingCount: (tiles: TileType[], tile: TileType) => number
   /** 是否允许碰后加杠（默认 true；池州/枞阳规则禁加杠传 false）。 */
   allowAddedKong?: boolean
+  /** 牌桌额外公开可见的牌（如翻钻指示牌 flipTile）。 */
+  extraVisibleTiles?: () => readonly TileType[]
 }
 
 export function createRulePlayerSelectors(options: RuleSelectorOptions) {
@@ -63,8 +65,13 @@ export function createRulePlayerSelectors(options: RuleSelectorOptions) {
     let visible = options.matchingCount(user.value?.hand ?? [], tile)
     players.forEach((player) => {
       visible += options.matchingCount(player.discards, tile)
+      visible += options.matchingCount(player.greenDiscards ?? [], tile)
+      visible += options.matchingCount(player.paofengPair ?? [], tile)
       player.melds.forEach((meld) => { visible += options.matchingCount(meld.tiles, tile) })
     })
+    if (options.extraVisibleTiles) {
+      visible += options.matchingCount([...options.extraVisibleTiles()], tile)
+    }
     return Math.max(0, 4 - visible)
   }
   function makeWaitInfo(waits: TileType[], discard: TileType | null = null): WaitInfo | null {

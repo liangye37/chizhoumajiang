@@ -70,7 +70,8 @@ function sevenPairsPotential(hand: readonly TileType[], jokers: readonly TileTyp
 }
 
 function wildcardSet(jokers: readonly TileType[]) {
-  return new Set<TileType>([...jokers, ...computeJokerSubstitutes([...jokers])])
+  // 只有真钻牌才是万能癞子；红中仅替代本局钻牌面本身，不能当无限制万能牌参与向听/特殊牌型估值。
+  return new Set<TileType>(jokers)
 }
 
 /** Shared automation candidate policy, also used by deadline fallbacks. */
@@ -294,7 +295,8 @@ export function decideTurn(view: LotusTurnView, random: () => number = Math.rand
     }, () => shouldTakeAddedKong(view))) return { kind: 'added-kong', meldIndex }
   }
 
-  const kong = activeRuleset.win.concealedKongs(view.hand, { jokers: view.jokers })[0]
+  const kong = activeRuleset.win.concealedKongs(view.hand, { jokers: view.jokers })
+    .find((tile) => !view.jokers.includes(tile))
   if (kong && acceptsKong(view, kongEvaluator, { kind: 'concealed-kong', melds: view.melds, tile: kong },
     () => shouldTakeConcealedKong(view, kong))) return { kind: 'concealed-kong', tile: kong }
 
@@ -357,12 +359,15 @@ export function decideClaim(view: LotusClaimView): LotusClaimAction {
   // 第 3 步（2026-09-13）：注入 kongEvaluator 后，明杠也变成"计分开杠"——
   // 明杠会造出一副露（门清没了）并拆掉手上的三张（七对/豪华七对路线没了），
   // 这些损失按点折算后与"不杠"（保留手牌，即最佳非杠候选：碰/吃/过）比较，净值为正才杠。
-  if (view.canGang) {
+  if (view.canGang && !view.jokers.includes(view.tile)) {
     const value = view.kongEvaluator?.({
       kind: 'discard-gang', hand: view.hand, melds: view.melds ?? [], jokers: view.jokers,
       tile: view.tile, publicTiles: view.publicTiles,
     })
-    if (!value || value.net > 0) return { kind: 'gang' }
+    const isFirstKong = countKongMelds(view.melds ?? []) === 0
+    if (value ? value.net > 0 : (!isFirstKong || !isTenpai(view.hand, view.exposedMelds, view.jokers))) {
+      return { kind: 'gang' }
+    }
   }
 
   const extras: DiscardExtras = { melds: view.melds, patternBonus: view.patternBonus, safetyExposure: view.safetyExposure }
@@ -485,9 +490,13 @@ function emptyQuality(): DiscardQuality {
 function lotusProgress(
   hand: TileType[], exposedMelds: number, jokers: TileType[], visibleTiles: TileType[] = hand,
 ) {
+  const substitutes = computeJokerSubstitutes(jokers)
   return evaluateHandProgress(hand, {
     exposedMelds,
     wildcardTiles: [...wildcardSet(jokers)],
+    substituteTiles: jokers.length > 0 && substitutes.length > 0
+      ? { tiles: substitutes, asTile: jokers[0] }
+      : undefined,
     visibleTiles,
     waitingTiles: (tiles, exposed) => aiWaitingTiles(tiles, exposed, jokers),
     specialHands: true,
@@ -658,7 +667,8 @@ function discardHeuristic(hand: TileType[], discarded: TileType, jokers: TileTyp
     edgePenalty = rank === 1 || rank === 9 ? 0 : 1
   }
   const honorPenalty = suited ? 0 : (earlyRound ? 12 : 3)
-  const jokerPenalty = jokers.includes(discarded) ? 100 : discarded === 'white' ? 2 : 0
+  const substitutes = computeJokerSubstitutes(jokers)
+  const jokerPenalty = jokers.includes(discarded) ? 100 : substitutes.includes(discarded) ? 2 : 0
   return same * 4 + neighbors * 2 + edgePenalty + honorPenalty + jokerPenalty
 }
 

@@ -20,7 +20,7 @@
 import type { Meld, TileType } from '../../core/contracts/types'
 import type { RuleSet } from '../../core/rules/ruleset'
 import type { ChiMeld } from '../../variants/lotus/lotusRules'
-import { canChi, canUseGreenDraw, canWinOnDiscard, matchingCount, windKong } from '../../variants/lotus/lotusRules'
+import { canChi, canUseGreenDraw, canWinOnDiscard, evaluateKongDiceEligibility, findPaofengPair, matchingCount, windKong } from '../../variants/lotus/lotusRules'
 import type { LlmDecisionAnswerHookInput, LlmDecisionRequestHookInput } from '../../llm/llmController'
 import { fingerprintOf } from './codec'
 import { actionMatchKey, canonicalTileKey, type LotusActionKeyLike } from './lotusActionKey'
@@ -145,6 +145,12 @@ export interface LotusSeatView {
   windKong: boolean
   /** 可使用发财从牌尾补摸一张。 */
   greenDraw?: boolean
+  /** 可发动跑风。 */
+  paofeng?: boolean
+  /** 可发动带杠掷色子。 */
+  rollDice?: boolean
+  /** 可发动直杠特殊胜利。 */
+  straightKong?: boolean
   /** 响应窗口：被弃（被抢）的牌与来源；非响应窗口为 undefined。 */
   response?: { tile: TileType; from: number; canPeng: boolean; canGang: boolean; chiOptions: ChiMeld[] }
   /** 别家：**遮蔽后的**公开信息。 */
@@ -214,6 +220,10 @@ export function lotusSeatView(
     }
     : undefined
 
+  const kongDice = !window.skipDraw
+    ? evaluateKongDiceEligibility(hand, melds, jokers, wildcardTiles)
+    : { canRollDice: false, canStraightKong: false }
+
   return {
     seat,
     roundId: window.roundId,
@@ -229,6 +239,9 @@ export function lotusSeatView(
     concealedKongs: [...concealed],
     windKong: windKong(hand, jokers),
     greenDraw: canUseGreenDraw(hand, jokers),
+    paofeng: !window.skipDraw && findPaofengPair(hand, exposedMelds, jokers) !== null,
+    rollDice: kongDice.canRollDice,
+    straightKong: kongDice.canStraightKong,
     ...(response ? { response } : {}),
     // 别家：张数是公开的，牌面一律遮蔽（空数组）。
     others: snapshot.players
@@ -293,6 +306,9 @@ export function seatActionsOf(view: LotusSeatView): LotusActionLike[] {
     for (const tile of view.concealedKongs) options.push({ kind: 'concealed-kong', tile })
     if (view.windKong) options.push({ kind: 'wind-kong' })
     if (view.greenDraw) options.push({ kind: 'green-draw' })
+    if (view.paofeng) options.push({ kind: 'paofeng' })
+    if (view.rollDice) options.push({ kind: 'roll-dice' })
+    if (view.straightKong) options.push({ kind: 'straight-kong' })
     view.hand.forEach((tile, handIndex) => options.push({ kind: 'discard', tile, handIndex }))
     return options
   }

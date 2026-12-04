@@ -75,10 +75,6 @@ function isActionMessage(message: unknown): message is RemotePlayerActionMessage
   return false
 }
 
-/** AI 兜底等待：超过该时长玩家未响应则由 AI 决策本请求（仍持续提示玩家，响应即归还）。
- * 比房主的掉线接管超时（25s）稍短：AI 先兜住本请求，房主侧的 25s 才正式判掉线。 */
-const REMOTE_FALLBACK_MS = 22000
-
 export class RemotePlayerController implements PlayerController, DisconnectableController {
   private pending: ((action: RemotePlayerActionMessage) => void) | null = null
   private pendingPayload: ServerRequest | null = null
@@ -176,67 +172,9 @@ export class RemotePlayerController implements PlayerController, DisconnectableC
     })
   }
 
-  private wait(ms: number): Promise<void> {
-    return new Promise((resolve) => { setTimeout(resolve, ms) })
-  }
-
-  /**
-   * AI 兜底：仍向玩家发送请求（玩家响应即归还并采用其操作）；超时无响应则由 AI
-   * 决策本请求。这样 AI 接管不是永久性的——玩家的下一条消息就能夺回座位。
-   */
-  private requestWithAIFallback<T>(
-    payload: ServerRequest,
-    ai: () => Promise<T>,
-    mapWire: (response: RemotePlayerActionMessage) => T,
-  ): Promise<T> {
-    const wire = this.request(payload)
-    const requestId = this.pendingPayload?.requestId
-    let fallbackTriggered = false
-    const fallback = this.wait(REMOTE_FALLBACK_MS).then(() => {
-      // wire 已经响应、reset() 已经结束请求，或重连后该请求已经换代时，
-      // 这个旧 fallback 必须彻底失效；否则 22 秒后会幽灵式 enableAI，
-      // 把已经正常操作的真人再次夺回 AI。
-      if (!requestId || !this.pendingPayload || this.pendingPayload.requestId !== requestId) {
-        return new Promise<T>(() => {})
-      }
-      // 解除挂起（防止迟到响应重复生效），但不能解析 wire：wire 一旦解析，
-      // 它的 then 会和 fallback 竞争并把本次请求错误地当成真人 pass。AI 的决定
-      // 必须是当前请求唯一的引擎输入。
-      fallbackTriggered = true
-      if (this.pending) {
-        this.pending = null
-        this.pendingPayload = null
-        this.onPending?.(false)
-      }
-      this.enableAI()
-      return ai()
-    })
-    return Promise.race([
-      wire.then((response) => {
-        if (!fallbackTriggered) this.disableAI()
-        return mapWire(response)
-      }),
-      fallback,
-    ])
-  }
-
   async requestTurn(ctx: TurnContext): Promise<TurnAction> {
     if (this.aiMode) {
-      return this.requestWithAIFallback(
-        {
-          kind: 'turn_request',
-          ctx: {
-            hand: ctx.hand,
-            melds: ctx.melds,
-            exposedMelds: ctx.exposedMelds,
-            kongBloom: ctx.kongBloom,
-            skipDraw: ctx.skipDraw,
-            afterKong: ctx.afterKong,
-          },
-        },
-        () => this.ai.requestTurn(ctx),
-        (response) => this.mapTurnAction(response, ctx),
-      )
+      return this.ai.requestTurn(ctx)
     }
     const response = await this.request({
       kind: 'turn_request',
@@ -281,26 +219,7 @@ export class RemotePlayerController implements PlayerController, DisconnectableC
 
   async requestClaim(ctx: ClaimContext): Promise<ClaimAction> {
     if (this.aiMode) {
-      return this.requestWithAIFallback(
-        {
-          kind: 'claim_request',
-          ctx: {
-            hand: ctx.hand,
-            canPeng: ctx.canPeng,
-            canGang: ctx.canGang,
-            tile: ctx.tile,
-            from: ctx.from,
-          },
-        },
-        () => this.ai.requestClaim(ctx),
-        (response) => {
-          if (response.type === 'claim') {
-            if (response.action === 'peng') return { kind: 'peng' }
-            if (response.action === 'gang') return { kind: 'gang' }
-          }
-          return { kind: 'pass' }
-        },
-      )
+      return this.ai.requestClaim(ctx)
     }
     const response = await this.request({
       kind: 'claim_request',
@@ -321,14 +240,7 @@ export class RemotePlayerController implements PlayerController, DisconnectableC
 
   async requestRobKong(ctx: RobKongContext): Promise<RobKongAction> {
     if (this.aiMode) {
-      return this.requestWithAIFallback(
-        {
-          kind: 'rob_kong_request',
-          ctx: { tile: ctx.tile, from: ctx.from, hand: ctx.hand, exposedMelds: ctx.exposedMelds },
-        },
-        () => this.ai.requestRobKong(ctx),
-        (response) => (response.type === 'hu' ? 'win' : 'pass'),
-      )
+      return this.ai.requestRobKong(ctx)
     }
     const response = await this.request({
       kind: 'rob_kong_request',

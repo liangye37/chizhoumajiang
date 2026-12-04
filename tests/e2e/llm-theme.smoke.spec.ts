@@ -9,7 +9,7 @@ test('废弃主题 URL 与本地偏好迁移为默认墨玉', async ({ page }) =
   })
   await page.goto('/?theme=majsoul', { waitUntil: 'domcontentloaded' })
 
-  await expect(page.locator('main.game-app')).toHaveAttribute('data-table-theme', 'jade')
+  await expect(page.locator('main.game-app')).toHaveAttribute('data-table-theme', 'jade', { timeout: 15_000 })
   await expect.poll(() => new URL(page.url()).searchParams.get('theme')).toBe('jade')
   await expect.poll(() => page.evaluate(() => localStorage.getItem('lianhua-guangma:table-theme:v1'))).toBe('jade')
 
@@ -52,7 +52,7 @@ test('大模型主题加载 WebP 桌布并完成 3D 牌桌 ready', async ({ page
 
   await page.goto('/?theme=llm', { waitUntil: 'domcontentloaded' })
   const textureResponse = page.waitForResponse((response) => response.url().endsWith('/img/llm-table.webp'))
-  await page.getByRole('button', { name: /开始东风场/ }).click()
+  await page.getByRole('button', { name: /开始对局/ }).click()
 
   const response = await textureResponse
   expect(response.ok()).toBe(true)
@@ -81,7 +81,7 @@ test('独立二次元主题可选本家角色并保持现有 LLM 默认推荐不
   await page.getByRole('button', { name: /本家形象/ }).click()
   await expect(page.getByRole('radio', { name: '千问大小姐' })).toHaveAttribute('aria-checked', 'true')
   await page.getByRole('button', { name: '关闭' }).click()
-  await page.getByRole('button', { name: /开始东风场/ }).click()
+  await page.getByRole('button', { name: /开始对局/ }).click()
   await expect(page.locator('.table-loading')).toBeHidden({ timeout: 30_000 })
   await expect(page.locator('.game-table-hud')).toHaveAttribute('data-table-theme', 'llmAnime')
   // 二次元主题的本家头像来自所选角色；预热成功后以已解码的 blob URL 呈现。
@@ -119,7 +119,7 @@ test('llm 主题只有本家/真人是非大模型头像，其他主题不显示
   })
 
   await page.goto('/?theme=llm', { waitUntil: 'domcontentloaded' })
-  await page.getByRole('button', { name: /开始东风场/ }).click()
+  await page.getByRole('button', { name: /开始对局/ }).click()
   await expect(page.locator('.table-loading')).toBeHidden({ timeout: 30_000 })
   await expect(page.locator('.game-table-hud')).toHaveAttribute('data-table-theme', 'llm')
 

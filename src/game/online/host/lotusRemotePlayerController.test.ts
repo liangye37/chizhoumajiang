@@ -86,4 +86,13 @@ describe('LotusRemotePlayerController', () => {
     room.emit('peer1', { type: 'claim', action: 'chi', optionIndex: 0 })
     await expect(promise).resolves.toEqual({ kind: 'chi', meld: { kind: 'sequence', tiles: ['m1', 'm2', 'm3'] } })
   })
+
+  it('AI 接管后立即由本地 AI 决策，不再发送远端请求空等 22 秒', async () => {
+    const room = createMockVibeRoom()
+    const controller = new LotusRemotePlayerController(room, 'peer1')
+    controller.enableAI()
+    const action = await controller.requestTurn(turnContext())
+    expect(action).toBeTruthy()
+    expect(room.sent).toHaveLength(0)
+  })
 })

@@ -1,13 +1,13 @@
 # AGENTS.md
 
-池州麻将（枞阳有钻麻将）：可在浏览器游玩的 3D 四人池州麻将（Vue 3 + Three.js 前端）。支持四局场 / 半庄场、翻钻癞子、红中替代、发财摸尾、跑风、跟庄，提供单机对战（本地 AI / 自定义 LLM AI）与多人联机（Cloudflare Workers 公网中继 / 局域网一体服 / 自托管信令）。
+池州麻将（枞阳有钻麻将）：可在浏览器游玩的 3D 四人池州麻将（Vue 3 + Three.js 前端）。支持无限局（打完一局继续）、翻钻癞子、红中替代、发财摸尾、跑风、带杠掷色子与直杠、跟庄，提供单机对战（本地 AI / 自定义 LLM AI）与多人联机（Cloudflare Workers 公网中继 / 局域网一体服）。
 
 ## 视觉与命名边界
 
 源码内部仍保留部分历史目录与兼容标识（如 `src/game/variants/lotus/`、本地存储与 IndexedDB 键名 `lianhua-guangma-*`），修改时需遵守：
 
 - 不擅自改动既有 `localStorage` / `IndexedDB` 键名，避免已游玩用户的本地配置与回放丢失。
-- 面向用户的文案、标题、规则说明统一使用「池州麻将」「翻钻」「钻牌」「四局场 / 半庄场」，不再引入「莲花广麻」「莲花麻将」「翻精」等旧玩法文案。
+- 面向用户的文案、标题、规则说明统一使用「池州麻将」「翻钻」「钻牌」「无限局」，不再引入「莲花广麻」「莲花麻将」「翻精」「东风场」「八局场」等旧玩法文案。
 - 不从历史内部命名（`lotus` / 莲花）或地名推导花卉符号（莲花、荷花、荷叶、花瓣等）或未经产品决策确认的地域视觉。
 - 五套牌桌主题的视觉来源必须来自各自的主题概念。
 
@@ -19,10 +19,10 @@
 - 主联机链路采用自托管中继 / 局域网信令（`selfHost`，如 Cloudflare Workers 中继 `relay.liangye.asia` 或本地 `scripts/lan-server.mjs`）；外部 VibeHub 平台 SDK 与部署链路已移除。
 - 联机房主权威由 `src/game/online/useVibeRemoteGame.ts` + `src/game/online/host/` + `src/game/online/transport/selfHost/` 驱动；本地 dev 默认使用 `mockVibeHub`（BroadcastChannel）方便双窗口联调与单测。
 
-## 历史兼容模块（`ws/` 与 `wakudemo/`）
+## 联机边界（纯前端 + 中继）
 
-- `src/game/online/ws/`（REST/WebSocket 房间服务）与 `src/account/wakudemo/`（独立站 `guoguo-labs.online` 及其子域名的 WakuDemo 账号登录）目前作为独立站兼容模块**保留**，并受单元/E2E 测试覆盖；除非明确决定彻底退役独立站接入，否则不得擅自删除。
-- 本仓库为纯前端及信令仓库，不包含 `backend/` 后端源码目录（仅在本地显式挂载独立后端仓库运行 `E2E_WS=1` 时使用）。
+- 主联机链路仅保留 **Cloudflare Workers 公网中继**（`signaling/cloudflare-worker/`，`relay.liangye.asia`）与 **局域网一体服**（`scripts/lan-server.mjs`）。
+- 历史 Python 信令、coturn 以及独立站 `ws/` / `wakudemo/` 兼容模块已正式退役移除。
 
 ## 测试与验证
 
@@ -31,7 +31,6 @@
 - 生产构建：`pnpm build`
 - 端到端测试：`pnpm test:e2e`（Playwright，`tests/e2e/`）
 - 自托管中继联机：`E2E_SELFHOST=1` 下运行 `tests/e2e/selfhost-*.spec.ts`
-- 原后端联机（可选，需独立后端）：`E2E_WS=1` 下运行 `tests/e2e/ws-online.spec.ts`
 
 ## 长任务轮询（避免触发上游循环拦截）
 

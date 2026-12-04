@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computed, isReactive } from 'vue'
 import { cleanMessage, effectiveDecisionTimeoutMs, extractJsonObject, isQwenThinkingModel, parseLlmOutput, requestLlmDecision, testLlmConnection } from './client'
 import { buildDecisionRequest } from './candidates'
-import { isActionLegal } from './llmController'
+import { isActionLegal, LotusLlmController } from './llmController'
 import { buildPrompt } from './prompt'
 import { normalizeBaseUrl, parseLlmSettingsJson, readLlmSettings, saveLlmSettings, serializeLlmSettings, presetForSeat, styleForSeat, type LlmSettings } from './config'
 import { avatarFor, avatarFolderFor, avatarFolderOf, defaultNicknameFor, displayNameOf, effectiveNickname } from './persona'
@@ -369,6 +369,23 @@ describe('isActionLegal：动作合法性复核（§8.2 表）', () => {
     }), { kind: 'wind-kong' })).toBe(false)
   })
 
+  it('池州翻钻二次校验拒绝补杠与暗杠钻牌', () => {
+    expect(isActionLegal(baseInput({
+      ruleCode: 'lotus-legacy',
+      hand: ['m5', 'm3'],
+      melds: [{ type: 'peng', tile: 'm5', tiles: ['m5', 'm5', 'm5'] }],
+      jokerTiles: ['s1'],
+      wildcardTiles: ['red'],
+    }), { kind: 'added-kong', meldIndex: 0 })).toBe(false)
+
+    expect(isActionLegal(baseInput({
+      ruleCode: 'lotus-legacy',
+      hand: ['m5', 'm5', 'm5', 'm5', 'p1'],
+      jokerTiles: ['m5'],
+      wildcardTiles: ['red'],
+    }), { kind: 'concealed-kong', tile: 'm5' })).toBe(false)
+  })
+
   it('win 永远拒绝（只能引擎短路产生）', () => {
     expect(isActionLegal(baseInput(), { kind: 'win' })).toBe(false)
   })
@@ -464,17 +481,69 @@ describe('prompt 构建', () => {
     expect(prompt.user).not.toContain('安全度：')
   })
 
-  it('翻钻玩法使用双钻牌与白板受限替代规则，并允许指定特殊牌型', () => {
+  it('池州翻钻玩法使用单钻牌、红中替代钻牌面，以及无吃/无补杠/无普通点炮规则', () => {
     const built = buildDecisionRequest(baseInput({
-      ruleCode: 'lotus-legacy', hand: ['m3', 'm4', 'm5'], jokerTiles: ['m5'], wildcardTiles: ['white'],
+      ruleCode: 'lotus-legacy', hand: ['m3', 'm4', 'm5'], jokerTiles: ['m5'], wildcardTiles: ['red'],
     }))
     const prompt = buildPrompt('稳健', built.request!)
     expect(prompt.system).toContain('你是池州麻将（翻钻）牌桌上的牌友')
-    expect(prompt.user).toContain('翻出的牌面及其同序下一张均为钻牌')
-    expect(prompt.user).toContain('白板只能替代上述钻牌面或白板本身')
+    expect(prompt.user).toContain('开局翻出一张指示牌，其本身即为唯一钻牌')
+    expect(prompt.user).toContain('红中只能替代上述钻牌原牌面或红中本身')
+    expect(prompt.user).toContain('无吃牌、无补杠、无风杠、无普通点炮胡')
     expect(prompt.user).toContain('支持的特殊牌型：七对、十三幺、十三烂、七星十三烂')
     expect(prompt.user).not.toContain('不支持七对')
     expect(prompt.user.slice(prompt.user.indexOf('【输出】'))).not.toMatch(/"choice"\s*:/)
+  })
+
+  it('LotusLlmController 在带杠听牌时自动触发直杠或掷色子，并遵守最后 4 墩发财补花护栏', async () => {
+    const controller = new LotusLlmController(config)
+    // 已有 1 组杠 + 单吊钻牌全听 → 触发直杠 (×8)
+    const straight = await controller.requestTurn({
+      hand: ['m1', 'm2', 'm3', 'p1', 'p2', 'p3', 's1', 's2', 's3', 'm5'],
+      melds: [{ type: 'gang', tile: 'east', tiles: ['east', 'east', 'east', 'east'] }],
+      exposedMelds: 1,
+      isDealer: false,
+      kongBloom: false,
+      skipDraw: false,
+      jokers: ['m5'],
+      wildcardTiles: ['red'],
+      remainingStacks: 20,
+      wallCount: 40,
+    })
+    expect(straight).toEqual({ kind: 'straight-kong' })
+
+    // 已有 1 组杠 + 非全听单听 1 万 → 触发掷色子 (×4)
+    const roll = await controller.requestTurn({
+      hand: ['m1', 'm2', 'm3', 'p1', 'p2', 'p3', 's1', 's2', 's3', 'm4'],
+      melds: [{ type: 'gang', tile: 'east', tiles: ['east', 'east', 'east', 'east'] }],
+      exposedMelds: 1,
+      isDealer: false,
+      kongBloom: false,
+      skipDraw: false,
+      jokers: ['s9'],
+      wildcardTiles: ['red'],
+      remainingStacks: 20,
+      wallCount: 40,
+    })
+    expect(roll).toEqual({ kind: 'roll-dice' })
+
+    // 剩 4 墩（死墙）时不触发 green-draw，而是正常走弃牌逻辑
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      choices: [{ message: { content: '{"choice":"A1","message":"稳一手。"}' }, finish_reason: 'stop' }],
+    }), { headers: { 'Content-Type': 'application/json' } })) as never)
+    const noGreenDraw = await controller.requestTurn({
+      hand: ['green', 'm1', 'p9', 's3'],
+      melds: [],
+      exposedMelds: 3,
+      isDealer: false,
+      kongBloom: false,
+      skipDraw: false,
+      jokers: ['s9'],
+      wildcardTiles: ['red'],
+      remainingStacks: 4,
+      wallCount: 9,
+    })
+    expect(noGreenDraw.kind).toBe('discard')
   })
 })
 

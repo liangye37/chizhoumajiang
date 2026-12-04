@@ -262,19 +262,20 @@ describe('番数与收付', () => {
     expect(score.fan).toBe(8)
     expect(score.settlement.total).toBe(2400)
   })
-  it('抢杠胡加计自摸：闲家平胡 → ×2(自摸)×2(抢杠)', () => {
-    const score = scoreFan(pingHu, 0, JOKERS, {
+  it('池州麻将不额外设抢杠胡或杠上开花 ×2：番数与结算分保持一致', () => {
+    const robbed = scoreFan(pingHu, 0, JOKERS, {
       dealer: false, selfDraw: false, robbedKong: true, kongBloom: false, tianhu: false, dihu: false,
     })!
-    expect(score.fan).toBe(4)
-    expect(score.patterns.map((item) => item.label)).toEqual(['平胡', '自摸', '抢杠胡'])
-  })
-  it('杠上开花加计自摸', () => {
-    const score = scoreFan(pingHu, 0, JOKERS, {
+    expect(robbed.fan).toBe(2)
+    expect(robbed.patterns.map((item) => item.label)).toEqual(['平胡', '自摸'])
+    expect(robbed.settlement.total).toBe(800)
+
+    const bloom = scoreFan(pingHu, 0, JOKERS, {
       dealer: false, selfDraw: false, robbedKong: false, kongBloom: true, tianhu: false, dihu: false,
     })!
-    expect(score.fan).toBe(4)
-    expect(score.patterns.map((item) => item.label)).toEqual(['平胡', '自摸', '杠上开花'])
+    expect(bloom.fan).toBe(2)
+    expect(bloom.patterns.map((item) => item.label)).toEqual(['平胡', '自摸'])
+    expect(bloom.settlement.total).toBe(800)
   })
 })
 

@@ -11,7 +11,6 @@ test('P2P 房间切回单机，手机主题恢复 master 的本地偏好', async
   await page.getByRole('radio', { name: /联机对战/ }).click()
   await page.getByPlaceholder('输入昵称').fill('主题测试')
   await page.getByRole('button', { name: '创建房间', exact: true }).click()
-  await page.getByRole('button', { name: '确认创建', exact: true }).click()
   const accept = page.getByRole('button', { name: '同意并继续', exact: true })
   if (await accept.isVisible()) await accept.click()
   await expect(page.locator('.room-panel')).toBeVisible({ timeout: 20_000 })

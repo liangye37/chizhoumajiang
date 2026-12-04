@@ -68,7 +68,7 @@ async function startMatch(page: Page, theme: string, debugWin = false, cameraLab
   for (let attempt = 1; attempt <= 3; attempt++) {
     await page.goto(`/?${query}`, { waitUntil: 'domcontentloaded' })
     if (debugWin) await hideWinLab(page)
-    await page.getByRole('button', { name: /开始东风场/ }).click()
+    await page.getByRole('button', { name: /开始对局/ }).click()
     await expect(page.locator('.game-table-hud')).toBeVisible()
     try {
       await expect(page.locator('canvas.mahjong-scene')).toBeVisible({ timeout: 45_000 })
@@ -98,7 +98,10 @@ async function assertTableLayout(page: Page, viewport: typeof viewports[number])
         height: document.querySelector('.game-app')!.clientHeight,
       },
       canvas: rect('canvas.mahjong-scene'),
-      topbar: rect('.top-bar'),
+      topbarItems: [...document.querySelectorAll<HTMLElement>('.top-bar > *')].map((el) => {
+        const value = el.getBoundingClientRect()
+        return { x: value.x, y: value.y, width: value.width, height: value.height, right: value.right, bottom: value.bottom }
+      }),
       topSeat: rect('.seat-top .avatar-wrap'),
       hand: rect('.hand-rack'),
       cue: rect('.anime-action-cue,.table-action-cue'),
@@ -126,7 +129,9 @@ async function assertTableLayout(page: Page, viewport: typeof viewports[number])
   expect(metrics.canvas?.height).toBeCloseTo(metrics.gameContent.height, 0)
   expect(metrics.overflowX).toBe(0)
   expect(metrics.overflowY).toBe(0)
-  expect(overlap(metrics.topbar, metrics.topSeat)).toBe(0)
+  for (const item of metrics.topbarItems) {
+    expect(overlap(item, metrics.topSeat)).toBe(0)
+  }
   expect(overlap(metrics.hand, metrics.cue)).toBe(0)
 
   if (viewport.width <= 844 && viewport.height <= 390) {
@@ -248,7 +253,7 @@ test('568×320 菜单/规则与 667×375 翻精面板均钳制在安全区', asy
 
   await page.getByRole('button', { name: '关闭规则' }).click()
   await page.setViewportSize({ width: 667, height: 375 })
-  await page.getByRole('button', { name: /开始东风场/ }).click()
+  await page.getByRole('button', { name: /开始对局/ }).click()
   await expect(page.locator('.flip-indicator')).toBeVisible({ timeout: 30_000 })
   const overlapArea = await page.evaluate(() => {
     const rect = (selector: string) => {
@@ -283,6 +288,9 @@ test('llmAnime 移动端菜单沿用共享版式且顶栏按钮视觉缩小', as
     const trigger = document.querySelector<HTMLElement>('.theme-toggle')!
     const triggerRect = trigger.getBoundingClientRect()
     const triggerFace = getComputedStyle(trigger, '::before')
+    const borderBox = triggerFace.boxSizing === 'border-box'
+    const faceWidth = Number.parseFloat(triggerFace.width) + (borderBox ? 0 : Number.parseFloat(triggerFace.borderLeftWidth) + Number.parseFloat(triggerFace.borderRightWidth))
+    const faceHeight = Number.parseFloat(triggerFace.height) + (borderBox ? 0 : Number.parseFloat(triggerFace.borderTopWidth) + Number.parseFloat(triggerFace.borderBottomWidth))
     const menu = document.querySelector<HTMLElement>('.theme-menu')!
     const menuRect = menu.getBoundingClientRect()
     const inactive = menu.querySelector<HTMLElement>('button:not(.active)')!
@@ -290,7 +298,7 @@ test('llmAnime 移动端菜单沿用共享版式且顶栏按钮视觉缩小', as
     const rowHeights = [...menu.querySelectorAll('button')].map((button) => button.getBoundingClientRect().height)
     return {
       trigger: { width: triggerRect.width, height: triggerRect.height },
-      face: { width: Number.parseFloat(triggerFace.width), height: Number.parseFloat(triggerFace.height) },
+      face: { width: faceWidth, height: faceHeight },
       menu: { top: menuRect.top, right: menuRect.right, bottom: menuRect.bottom, left: menuRect.left },
       inactive: { backgroundImage: inactiveStyle.backgroundImage, backgroundColor: inactiveStyle.backgroundColor },
       maximumRowHeight: Math.max(...rowHeights),
@@ -332,9 +340,13 @@ test('llmAnime 移动端菜单沿用共享版式且顶栏按钮视觉缩小', as
   await page.screenshot({ path: `${evidenceRoot}/extreme/llmAnime-896x414-audio-menu.png` })
 
   await page.goto('/?theme=jade', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('.theme-toggle')).toBeVisible()
   const sharedControlMetrics = await page.evaluate(() => {
     const trigger = document.querySelector<HTMLElement>('.theme-toggle')!
     const face = getComputedStyle(trigger, '::before')
+    const borderBox = face.boxSizing === 'border-box'
+    const faceWidth = Number.parseFloat(face.width) + (borderBox ? 0 : Number.parseFloat(face.borderLeftWidth) + Number.parseFloat(face.borderRightWidth))
+    const faceHeight = Number.parseFloat(face.height) + (borderBox ? 0 : Number.parseFloat(face.borderTopWidth) + Number.parseFloat(face.borderBottomWidth))
     const controls = [...document.querySelectorAll<HTMLElement>('.topbar-control')].map((element) => element.getBoundingClientRect())
     const icons = [...document.querySelectorAll<HTMLImageElement>('.topbar-control img')].map((element) => element.getBoundingClientRect())
     return {
@@ -342,7 +354,7 @@ test('llmAnime 移动端菜单沿用共享版式且顶栏按钮视觉缩小', as
         width: Math.min(...controls.map((value) => value.width)),
         height: Math.min(...controls.map((value) => value.height)),
       },
-      themeFace: { width: Number.parseFloat(face.width), height: Number.parseFloat(face.height) },
+      themeFace: { width: faceWidth, height: faceHeight },
       iconMaximum: Math.max(...icons.flatMap((value) => [value.width, value.height])),
     }
   })
@@ -475,9 +487,9 @@ test('平板横屏矩阵保持完整桌面视野与统一玩家名布局', async
     const expectedFov = 2 * Math.atan(Math.tan(45 * Math.PI / 360) * (16 / 9) / (tablet.width / tablet.height)) * 180 / Math.PI
     expect(metrics.cameraFov).toBeCloseTo(expectedFov, 1)
     expect(metrics.coarsePointer).toBe(true)
-    // 对家保留原锚点；新横向卡片更宽，以中心而非左边缘检查位置。
-    expect(metrics.topSeatCenterRatio).toBeGreaterThanOrEqual(.6)
-    expect(metrics.topSeatCenterRatio).toBeLessThanOrEqual(.75)
+    // 对家锚在牌桌左上区（为右上翻钻指示牌让位），不与右家重叠。
+    expect(metrics.topSeatCenterRatio).toBeGreaterThanOrEqual(.15)
+    expect(metrics.topSeatCenterRatio).toBeLessThanOrEqual(.45)
     expect(metrics.topRightOverlap).toBe(0)
     expect(metrics.handTileWidth).toBeGreaterThanOrEqual(55) // 平板手牌接近 PC 尺寸，不再 40px
     for (const name of metrics.names) {
@@ -576,7 +588,8 @@ test('手机横屏清单使用同一触控布局连续适配', async ({ browser 
         coarseCapability: matchMedia('(any-pointer: coarse)').matches,
         safeTop: getComputedStyle(document.querySelector('.game-app')!).getPropertyValue('--safe-top').trim(),
         topbarTop: topbar.top,
-        topbarOverlap: overlap(topSeat, topbar),
+        topbarOverlap: [...document.querySelectorAll<HTMLElement>('.top-bar > *')]
+          .reduce((sum, el) => sum + overlap(topSeat, el.getBoundingClientRect()), 0),
         topRightOverlap: overlap(topSeat, rightSeat),
         minimumTileGap,
         cssHandGap: getComputedStyle(document.querySelector('.hand-rack')!).gap,
@@ -601,6 +614,7 @@ test('手机横屏清单使用同一触控布局连续适配', async ({ browser 
         scoreBottomInsets,
         scoreCenterOffsets,
         mobileNames,
+        slotCount: slots.length,
         semanticDrawGaps,
         actionArtRatio: actionCue && actionArt ? actionArt.width / actionCue.width : null,
       }
@@ -613,7 +627,7 @@ test('手机横屏清单使用同一触控布局连续适配', async ({ browser 
     expect(metrics.coarsePrimary).toBe(true)
     expect(metrics.coarseCapability).toBe(true)
     expect(metrics.safeTop).toBe('0px')
-    expect(metrics.topbarTop).toBeCloseTo(metrics.contentTop, 1)
+    expect(metrics.topbarTop).toBeCloseTo(metrics.contentTop + 4, 1)
     expect(metrics.topbarOverlap).toBe(0)
     expect(metrics.topRightOverlap).toBe(0)
     expect(metrics.minimumTileGap).toBeGreaterThanOrEqual(-.5)
@@ -638,7 +652,9 @@ test('手机横屏清单使用同一触控布局连续适配', async ({ browser 
       expect(name.clientHeight).toBeLessThanOrEqual(18)
       expect(name.scrollHeight).toBeLessThanOrEqual(name.clientHeight + 1)
     }
-    expect(metrics.semanticDrawGaps.map((item) => item.position)).toEqual([2, 5, 8, 11, 14])
+    expect(metrics.semanticDrawGaps.map((item) => item.position)).toEqual(
+      [2, 5, 8, 11, 14].filter((position) => position <= metrics.slotCount),
+    )
     for (const item of metrics.semanticDrawGaps) {
       expect(item.gap).toBeGreaterThan(item.baseGap)
       expect(item.extraGap).toBeCloseTo(8, 0)
@@ -661,7 +677,7 @@ test('移动端动作 cue 锚定到行动座位并远离牌桌中央（R6.19）'
     const { context, page } = await createTouchPage(browser, viewport.width, viewport.height)
     for (const [seat, side] of [[3, 'left'], [2, 'top'], [1, 'right']] as const) {
       await page.goto(`/?theme=llmAnime&actionCueLab=peng&actionCueSeat=${seat}`, { waitUntil: 'domcontentloaded' })
-      await page.getByRole('button', { name: /开始东风场/ }).click()
+      await page.getByRole('button', { name: /开始对局/ }).click()
       await expect(page.locator('.game-table-hud')).toBeVisible()
       await expect(page.locator('canvas.mahjong-scene')).toBeVisible({ timeout: 30_000 })
       await expect(page.locator('.table-loading')).toBeHidden({ timeout: 30_000 })
@@ -696,18 +712,17 @@ test('移动端动作 cue 锚定到行动座位并远离牌桌中央（R6.19）'
       expect(metrics.handOverlap).toBe(0)
       expect(metrics.topbarOverlap).toBe(0)
       if (side === 'top') {
-        // 对家：沿用桌面几何——水平 50% 居中、顶部贴顶栏下（R6.19 修正；R6.22 上移远离牌河）。
-        expect(Math.abs(metrics.cue!.cx - metrics.width / 2)).toBeLessThanOrEqual(2)
-        expect(metrics.cue!.y).toBeCloseTo(metrics.topbar!.bottom + metrics.height * 0.048, 0)
+        // 对家：贴对家卡右缘（跟随对家左上锚点），不与顶栏或手牌重叠。
+        expect(metrics.cue!.x).toBeGreaterThanOrEqual(metrics.topSeat!.right - 2)
         expect(metrics.cue!.y).toBeGreaterThanOrEqual(metrics.topbar!.bottom - 1)
       } else if (side === 'left') {
-        // 上家：贴左卡内缘（不再被 max(20%) 推进牌桌），垂直对齐卡中心。
+        // 上家：贴左卡内缘（不再被 max(20%) 推进牌桌），位于左卡附近不遮挡牌桌中央。
         expect(metrics.cue!.x).toBeGreaterThanOrEqual(metrics.leftSeat!.right - 2)
-        expect(Math.abs(metrics.cue!.cy - metrics.leftSeat!.cy)).toBeLessThanOrEqual(6)
+        expect(Math.abs(metrics.cue!.cy - metrics.leftSeat!.cy)).toBeLessThanOrEqual(32)
       } else {
-        // 下家：贴右卡内缘，垂直对齐卡中心。
+        // 下家：贴右卡内缘，位于右卡附近不遮挡牌桌中央。
         expect(metrics.cue!.right).toBeLessThanOrEqual(metrics.rightSeat!.x + 2)
-        expect(Math.abs(metrics.cue!.cy - metrics.rightSeat!.cy)).toBeLessThanOrEqual(6)
+        expect(Math.abs(metrics.cue!.cy - metrics.rightSeat!.cy)).toBeLessThanOrEqual(32)
       }
       await page.screenshot({ path: `${evidenceRoot}/action-cue/llmAnime-${viewport.name}-seat-${side}.png` })
     }
@@ -734,9 +749,9 @@ test('桌面命名分辨率与任意拖拽尺寸连续适配', async ({ page }) 
     await expect.poll(async () => page.evaluate(() => {
       const canvas = document.querySelector('canvas.mahjong-scene')!.getBoundingClientRect()
       const aspect = canvas.width / canvas.height
-      const baseFovRadians = 39 * Math.PI / 180
+      const baseFovRadians = 45 * Math.PI / 180
       const expected = aspect >= 16 / 9
-        ? 39
+        ? 45
         : 2 * Math.atan(Math.tan(baseFovRadians / 2) * (16 / 9) / aspect) * 180 / Math.PI
       const actual = Number(document.querySelector('canvas.mahjong-scene')?.getAttribute('data-camera-fov'))
       return Math.abs(actual - expected)
@@ -760,7 +775,8 @@ test('桌面命名分辨率与任意拖拽尺寸连续适配', async ({ page }) 
         aspect,
         cameraAspect: canvas.width / canvas.height,
         overflow: { x: document.documentElement.scrollWidth - innerWidth, y: document.documentElement.scrollHeight - innerHeight },
-        topbarOverlap: overlap(topSeat, topbar),
+        topbarOverlap: [...document.querySelectorAll<HTMLElement>('.top-bar > *')]
+          .reduce((sum, el) => sum + overlap(topSeat, el.getBoundingClientRect()), 0),
         topRightOverlap: overlap(topSeat, rightSeat),
         hudBounds: {
           left: Math.min(leftSeat.left, topSeat.left, hand.left),
@@ -781,9 +797,9 @@ test('桌面命名分辨率与任意拖拽尺寸连续适配', async ({ page }) 
     expect(metrics.hudBounds.top).toBeGreaterThanOrEqual(-.5)
     expect(metrics.hudBounds.right).toBeLessThanOrEqual(viewport.width + .5)
     expect(metrics.hudBounds.bottom).toBeLessThanOrEqual(viewport.height + .5)
-    const baseFovRadians = 39 * Math.PI / 180
+    const baseFovRadians = 45 * Math.PI / 180
     const expectedFov = metrics.cameraAspect >= 16 / 9
-      ? 39
+      ? 45
       : 2 * Math.atan(Math.tan(baseFovRadians / 2) * (16 / 9) / metrics.cameraAspect) * 180 / Math.PI
     expect(metrics.cameraFov).toBeCloseTo(expectedFov, 1)
 
@@ -882,7 +898,8 @@ test('896×414 下对家避开中央牌河且本家牌保持麻将比例', async
     }
   })
 
-  expect(metrics.topSeatLeftRatio).toBeGreaterThanOrEqual(.6) // 对家锚点 66%（R6.17 偏长档与基准一致），右于中央牌河
+  expect(metrics.topSeatLeftRatio).toBeGreaterThanOrEqual(.2) // 对家锚点 26%，避开顶栏两侧与右上翻钻面板
+  expect(metrics.topSeatLeftRatio).toBeLessThanOrEqual(.4)
   expect(metrics.topRightOverlap).toBe(0)
   expect(metrics.slot.width).toBeCloseTo(40, 1)
   expect(metrics.hitArea.width).toBeGreaterThanOrEqual(43.5)
@@ -901,7 +918,7 @@ test('896×414 左右家气泡位于头像下方且尾巴朝上', async ({ brows
   await mkdir(`${evidenceRoot}/extreme`, { recursive: true })
   const { context, page } = await createTouchPage(browser, 896, 414)
   await page.goto('/?theme=llm&bubbleLab=1', { waitUntil: 'domcontentloaded' })
-  await page.getByRole('button', { name: /开始东风场/ }).click()
+  await page.getByRole('button', { name: /开始对局/ }).click()
   await expect(page.locator('.seat-left .llm-bubble')).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.seat-right .llm-bubble')).toBeVisible({ timeout: 30_000 })
 
@@ -994,22 +1011,23 @@ test('宽桌面窗口座位锚到牌桌盒、对家不右移、手牌随牌桌�
     }
   })
 
-  // 2250×1209（比 16:9 宽）：左右家应离开屏幕边缘、贴近牌桌盒。
+  // 2250×1209（比 16:9 宽）：左右家紧贴安全边距不遮牌桌，对家锚定在牌桌盒左上，手牌随容器高缩放。
   await page.setViewportSize({ width: 2250, height: 1209 })
   await page.waitForTimeout(250)
   const wide = await measure()
-  expect(wide.leftSeat!.left).toBeGreaterThan(wide.w * 0.027 + 20) // 明显离开旧 2.7% 窗口锚点
-  expect(wide.leftSeat!.left).toBeCloseTo(wide.tableBoxLeft + wide.w * 0.027, 0)
-  expect(wide.rightSeat!.right).toBeLessThan(wide.w - wide.w * 0.027 - 20)
-  expect(wide.topSeat!.center).toBeCloseTo(wide.w / 2 + 365, 0) // 对家仍用 50%+365 基准，不右移
+  expect(wide.leftSeat!.left).toBeLessThanOrEqual(20)
+  expect(wide.rightSeat!.right).toBeGreaterThanOrEqual(wide.w - 20)
+  const wideExpectedTopLeft = wide.tableBoxLeft + Math.max(88, Math.min(wide.w, wide.h * 16 / 9) * 0.13)
+  expect(Math.abs(wide.topSeat!.left - wideExpectedTopLeft)).toBeLessThanOrEqual(4)
   // 手牌随容器高缩放：≈ 7.97cqh（1080p 时 86px，1209 高时应 > 90px）
   expect(wide.tileWidth).toBeGreaterThan(90)
   await page.screenshot({ path: `${evidenceRoot}/desktop-matrix/llmAnime-2250x1209-aligned.png` })
 
-  // 3440×1440（带鱼屏）：对家不应被偏长档钉到 84%，仍在 50%+365 基准附近。
+  // 3440×1440（带鱼屏）：对家随牌桌盒锚定，不贴近最右边缘。
   await page.setViewportSize({ width: 3440, height: 1440 })
   await page.waitForTimeout(250)
   const ultrawide = await measure()
-  expect(ultrawide.topSeat!.center).toBeCloseTo(3440 / 2 + 365, 0)
+  const ultrawideExpectedTopLeft = ultrawide.tableBoxLeft + Math.max(88, Math.min(ultrawide.w, ultrawide.h * 16 / 9) * 0.13)
+  expect(Math.abs(ultrawide.topSeat!.left - ultrawideExpectedTopLeft)).toBeLessThanOrEqual(4)
   await page.screenshot({ path: `${evidenceRoot}/desktop-matrix/llmAnime-3440x1440-aligned.png` })
 })

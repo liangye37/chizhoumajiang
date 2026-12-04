@@ -24,6 +24,7 @@ const player = useReplayPlayer({
 })
 
 const tableReady = ref(false)
+const tableError = ref('')
 const themeStyle = computed(() => themePresentationCssVariables(themePresentationByName(props.match.themeName)))
 const names = computed(() => props.match.players.map((entry) => entry.name))
 const round = player.round
@@ -83,7 +84,8 @@ const resultBanner = computed(() => {
   if (final.winSeat == null) return `${head}本局结束`
   const winner = props.match.players[final.winSeat]?.name ?? ''
   const kind = replayWinLabel(final.winType)
-  const points = final.points ? ` · ${formatDelta(final.points * 3)}分` : ''
+  const totalWon = final.result?.totalWon ?? (final.points ? final.points * 3 : 0)
+  const points = totalWon ? ` · ${formatDelta(totalWon)}分` : ''
   return `${head}${winner} ${kind}${points}`
 })
 
@@ -139,6 +141,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKeydown); compac
       :key="`${match.id}:${match.themeName}`"
       v-bind="frame.table"
       @ready="tableReady = true"
+      @load-error="(message: string) => { tableError = message || '回放牌桌加载失败'; tableReady = true }"
     />
     </div>
 
@@ -150,6 +153,13 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKeydown); compac
         </div>
       </div>
     </Transition>
+
+    <div v-if="tableError" class="table-loading" role="alert">
+      <div class="table-loading-card">
+        <span>{{ tableError }}</span>
+        <button type="button" data-action-role="secondary" @click="emit('close')">返回大厅</button>
+      </div>
+    </div>
 
     <header class="replay-topbar">
       <button type="button" class="replay-back" data-action-role="secondary" :aria-label="backLabel ?? '← 返回大厅'" @click="emit('close')">

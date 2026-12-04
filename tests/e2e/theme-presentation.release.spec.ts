@@ -21,7 +21,7 @@ test('GPU 验证使用硬件 WebGL renderer 而非软件光栅', async ({ page }
   test.setTimeout(120_000)
   await mkdir(`${evidenceRoot}/gpu`, { recursive: true })
   await page.goto('/?theme=llm&perf=1', { waitUntil: 'domcontentloaded' })
-  await page.getByRole('button', { name: /开始东风场/ }).click()
+  await page.getByRole('button', { name: /开始对局/ }).click()
   await waitForTable(page, 'llm')
 
   const gpu = await page.locator('canvas.mahjong-scene').evaluate((canvas: HTMLCanvasElement) => {
@@ -55,7 +55,7 @@ test('运行中切换五主题不会残留 DOM、探针或重复牌面缓存', a
 
   await page.setViewportSize({ width: 1366, height: 768 })
   await page.goto('/?theme=jade&winEffectLab=1', { waitUntil: 'domcontentloaded' })
-  await page.getByRole('button', { name: /开始东风场/ }).click()
+  await page.getByRole('button', { name: /开始对局/ }).click()
   await waitForTable(page, 'jade')
   await page.locator('.win-effect-lab').evaluate((element: HTMLElement) => { element.style.visibility = 'hidden' })
   await page.getByTestId('win-self-0').evaluate((element: HTMLElement) => element.click())
@@ -129,7 +129,7 @@ test('主题可选纹理失败时回退纯色和渐变且继续 ready', async ({
   })
 
   await page.goto('/?theme=llm', { waitUntil: 'domcontentloaded' })
-  await page.getByRole('button', { name: /开始东风场/ }).click()
+  await page.getByRole('button', { name: /开始对局/ }).click()
   await waitForTable(page, 'llm')
   await expect(page.locator('.table-loading-card.error')).toHaveCount(0)
   await page.screenshot({ path: `${evidenceRoot}/fallbacks/llm-surface-texture.png` })
@@ -158,7 +158,7 @@ test('关键牌面资源失败显示可重试错误，恢复后完成牌桌加�
   })
 
   await page.goto('/?theme=jade', { waitUntil: 'domcontentloaded' })
-  await page.getByRole('button', { name: /开始东风场/ }).click()
+  await page.getByRole('button', { name: /开始对局/ }).click()
   const errorCard = page.locator('.table-loading-card.error')
   await expect(errorCard).toBeVisible({ timeout: 30_000 })
   await expect(errorCard).toContainText('牌桌资源加载失败')
@@ -185,7 +185,7 @@ test('WebGL 初始化失败显示 DOM 回退，恢复上下文后可重试', asy
   })
 
   await page.goto('/?theme=rosewood', { waitUntil: 'domcontentloaded' })
-  await page.getByRole('button', { name: /开始东风场/ }).click()
+  await page.getByRole('button', { name: /开始对局/ }).click()
   const errorCard = page.locator('.table-loading-card.error')
   await expect(errorCard).toBeVisible({ timeout: 30_000 })
   await expect(errorCard).toContainText('牌桌资源加载失败')

@@ -34,6 +34,7 @@ function stubWindow() {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -76,6 +77,7 @@ interface DebugPort {
 
 /** 真跑一局（人类座位由倒计时自动出牌），返回它落下的复现数据与结束分数。 */
 async function playOneRound(seed: number) {
+  vi.spyOn(Math, 'random').mockImplementation(seededRandom(seed + 1))
   const captured: Captured = { reproduction: [], gaps: [] }
   const game = useLotusGame({
     playSound: () => {}, playSoundAndWait: async () => {},

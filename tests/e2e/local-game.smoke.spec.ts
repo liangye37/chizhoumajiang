@@ -16,12 +16,12 @@ test('starts a local match and begins the opening deal', async ({ page }) => {
       if (stage && !target.__openingDataStages?.includes(stage)) target.__openingDataStages?.push(stage)
     }, 20)
   })
-  await page.getByRole('button', { name: /开始东风场/ }).click()
+  await page.getByRole('button', { name: /开始对局/ }).click()
 
   await expect(page.locator('.game-table-hud')).toBeVisible()
   // 3D 牌桌是按需加载的大模块；为低性能 CI Runner 留出独立加载窗口。
   await expect(page.locator('canvas.mahjong-scene')).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByText('东风场 · 东1局', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('第 1 局', { exact: true }).first()).toBeVisible()
   await expect(page.locator('.player-seat')).toHaveCount(3)
   await expect.poll(
     () => page.locator('.hand-tile-slot').count(),
@@ -60,7 +60,7 @@ test('runs the win presentation through reveal into settlement', async ({ page }
   await expect(page.locator('.game-table-hud')).toBeVisible()
   await expect(page.locator('.round-settlement')).toBeVisible({ timeout: 8_000 })
   await expect(page.locator('.settlement-card .round-rankings article')).toHaveCount(4)
-  await expect(page.locator('.settlement-card .horse-area .mahjong-tile')).toHaveCount(8)
+  await expect(page.locator('.settlement-card .score-total')).toBeVisible()
   const winEffectDataIds = await page.evaluate(() => (
     window as unknown as { __winEffectDataIds?: number[] }
   ).__winEffectDataIds ?? [])

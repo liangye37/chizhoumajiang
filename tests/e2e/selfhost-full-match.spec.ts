@@ -109,7 +109,7 @@ test('四端打完东风场东1局→东4局并进入最终排名', async ({ bro
     await host.getByRole('button', { name: '创建房间' }).click()
     // 创建对话框 → 点「玩法」→ 选「莲花麻将」→ 确定
     await host.locator('.game-settings button', { hasText: '玩法' }).click()
-    await host.getByRole('button', { name: /莲花麻将/ }).click()
+    await host.getByRole('button', { name: /池州麻将/ }).click()
     await host.getByRole('button', { name: '确定' }).click()
     await host.getByRole('button', { name: '确认创建' }).click()
     await acceptDisclaimerIfShown(host)

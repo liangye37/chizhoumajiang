@@ -58,10 +58,6 @@ function isActionMessage(message: unknown): message is RemotePlayerActionMessage
   return false
 }
 
-/** AI 兜底等待：超过该时长玩家未响应则由 AI 决策本请求（仍持续提示玩家，响应即归还）。
- * 比房主的掉线接管超时（25s）稍短：AI 先兜住本请求，房主侧的 25s 才正式判掉线。 */
-const REMOTE_FALLBACK_MS = 22000
-
 export class LotusRemotePlayerController implements LotusController, DisconnectableController {
   private pending: ((action: RemotePlayerActionMessage) => void) | null = null
   private pendingPayload: ServerRequest | null = null
@@ -154,47 +150,6 @@ export class LotusRemotePlayerController implements LotusController, Disconnecta
     })
   }
 
-  private wait(ms: number): Promise<void> {
-    return new Promise((resolve) => { setTimeout(resolve, ms) })
-  }
-
-  /**
-   * AI 兜底：仍向玩家发送请求（玩家响应即归还并采用其操作）；超时无响应则由 AI
-   * 决策本请求。这样 AI 接管不是永久性的——玩家的下一条消息就能夺回座位。
-   */
-  private requestWithAIFallback<T>(
-    payload: ServerRequest,
-    ai: () => Promise<T>,
-    mapWire: (response: RemotePlayerActionMessage) => T,
-  ): Promise<T> {
-    const wire = this.request(payload)
-    const requestId = this.pendingPayload?.requestId
-    let fallbackTriggered = false
-    const fallback = this.wait(REMOTE_FALLBACK_MS).then(() => {
-      if (!requestId || !this.pendingPayload || this.pendingPayload.requestId !== requestId) {
-        return new Promise<T>(() => {})
-      }
-      // 解除挂起（防止迟到响应重复生效），但不能解析 wire：wire 一旦解析，
-      // 它的 then 会和 fallback 竞争并把本次请求错误地当成真人 pass。AI 的决定
-      // 必须是当前请求唯一的引擎输入。
-      fallbackTriggered = true
-      if (this.pending) {
-        this.pending = null
-        this.pendingPayload = null
-        this.onPending?.(false)
-      }
-      this.enableAI()
-      return ai()
-    })
-    return Promise.race([
-      wire.then((response) => {
-        if (!fallbackTriggered) this.disableAI()
-        return mapWire(response)
-      }),
-      fallback,
-    ])
-  }
-
   async requestTurn(ctx: LotusTurnContext): Promise<LotusTurnAction> {
     const jokers = ctx.jokers ?? []
     const substitutes = computeJokerSubstitutes(jokers)
@@ -253,7 +208,7 @@ export class LotusRemotePlayerController implements LotusController, Disconnecta
       }
       return { kind: 'discard', handIndex: ctx.hand.length - 1 }
     }
-    if (this.aiMode) return this.requestWithAIFallback(payload, () => this.ai.requestTurn(ctx), mapWire)
+    if (this.aiMode) return this.ai.requestTurn(ctx)
     return mapWire(await this.request(payload))
   }
 
@@ -273,7 +228,7 @@ export class LotusRemotePlayerController implements LotusController, Disconnecta
     const mapWire = (response: RemotePlayerActionMessage): LotusHuAction => (
       this.mapCombinedClaim(response, ctx.chiOptions, ctx.canPeng, ctx.canGang)
     )
-    if (this.aiMode) return this.requestWithAIFallback(payload, () => this.ai.requestDiscardHu(ctx), mapWire)
+    if (this.aiMode) return this.ai.requestDiscardHu(ctx)
     return mapWire(await this.request(payload))
   }
 
@@ -302,7 +257,7 @@ export class LotusRemotePlayerController implements LotusController, Disconnecta
       }
       return { kind: 'pass' }
     }
-    if (this.aiMode) return this.requestWithAIFallback(payload, () => this.ai.requestClaim(ctx), mapWire)
+    if (this.aiMode) return this.ai.requestClaim(ctx)
     return mapWire(await this.request(payload))
   }
 
@@ -324,7 +279,7 @@ export class LotusRemotePlayerController implements LotusController, Disconnecta
       }
       return { kind: 'pass' }
     }
-    if (this.aiMode) return this.requestWithAIFallback(payload, () => this.ai.requestChi(ctx), mapWire)
+    if (this.aiMode) return this.ai.requestChi(ctx)
     return mapWire(await this.request(payload))
   }
 
@@ -336,7 +291,7 @@ export class LotusRemotePlayerController implements LotusController, Disconnecta
     const mapWire = (response: RemotePlayerActionMessage): LotusRobKongAction => (
       response.type === 'hu' ? 'win' : 'pass'
     )
-    if (this.aiMode) return this.requestWithAIFallback(payload, () => this.ai.requestRobKong(ctx), mapWire)
+    if (this.aiMode) return this.ai.requestRobKong(ctx)
     return mapWire(await this.request(payload))
   }
 

@@ -68,7 +68,21 @@ export function openReplayDatabase(): Promise<IDBDatabase> {
 export function createIndexedDbDriver(): ReplayStoreDriver | null {
   if (!indexedDbAvailable()) return null
   let pending: Promise<IDBDatabase> | null = null
-  const database = () => (pending ??= openReplayDatabase())
+  const database = () => {
+    if (!pending) {
+      pending = openReplayDatabase().then((connection) => {
+        connection.onversionchange = () => {
+          connection.close()
+          pending = null
+        }
+        return connection
+      }).catch((error) => {
+        pending = null
+        throw error
+      })
+    }
+    return pending
+  }
 
   async function run<T>(
     stores: string | string[],

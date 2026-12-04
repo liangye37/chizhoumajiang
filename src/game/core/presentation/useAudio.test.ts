@@ -1,7 +1,7 @@
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AUDIO_PREFERENCES_STORAGE_KEY, useAudio } from './useAudio'
-import { dispatchLocalLlmAudio, playLlmAudioGroup, resetLlmAudioBusForTests } from './llmAudioBus'
+import { cancelLocalLlmAudioPlayback, dispatchLocalLlmAudio, playLlmAudioGroup, resetLlmAudioBusForTests } from './llmAudioBus'
 
 class MockAudio {
   static instances: MockAudio[] = []
@@ -82,6 +82,33 @@ describe('useAudio LLM 语音播放', () => {
     expect(await done).toBe(true)
     audio.effectsOn.value = false
     expect(await playLlmAudioGroup([{ url: `/api/local-tts/audio/${'c'.repeat(64)}.mp3`, seat: 3 }])).toBe(false)
+  })
+
+  it('一炮多响组播：autoplay 拒绝或 stopLlmAudio 中断时都能正常 resolve 不挂死', async () => {
+    useAudio()
+    const before = MockAudio.instances.length
+    // 1) stopLlmAudio 中断正在播放的并发语音组
+    const stoppedDone = playLlmAudioGroup([
+      { url: `/api/local-tts/audio/${'1'.repeat(64)}.mp3`, seat: 1 },
+      { url: `/api/local-tts/audio/${'2'.repeat(64)}.mp3`, seat: 2 },
+    ])
+    const group1 = MockAudio.instances.slice(before)
+    expect(group1).toHaveLength(2)
+    cancelLocalLlmAudioPlayback()
+    expect(await stoppedDone).toBe(true)
+    expect(group1.every((item) => item.pause.mock.calls.length === 1)).toBe(true)
+
+    // 2) autoplay 拒绝时也立即 settle
+    const rejectPlay = vi.fn(async () => { throw new DOMException('blocked', 'NotAllowedError') })
+    class RejectingAudio extends MockAudio {
+      override readonly play = rejectPlay
+    }
+    vi.stubGlobal('Audio', RejectingAudio)
+    const rejectedDone = playLlmAudioGroup([
+      { url: `/api/local-tts/audio/${'3'.repeat(64)}.mp3`, seat: 3 },
+    ])
+    expect(await rejectedDone).toBe(true)
+    expect(rejectPlay).toHaveBeenCalledOnce()
   })
 
   it('cancels only the requested utterance and keeps another queued seat playable', async () => {

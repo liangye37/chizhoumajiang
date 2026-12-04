@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createVibeRoomTransport } from './vibeRoomTransport'
+import { createVibeRoomTransport, sendChunked, unwrapChunk } from './vibeRoomTransport'
 import { createMockVibeRoom } from '../host/mockVibeRoom'
 
 function peer(overrides: Partial<VibeHubSDK.PeerInfo> = {}): VibeHubSDK.PeerInfo {
@@ -126,6 +126,49 @@ describe('vibeRoomTransport（SDK 事件驱动）', () => {
 
     room.emit('host-peer', { kind: 'second_match' })
     expect(received).toEqual([{ kind: 'second_match' }])
+    transport.close()
+  })
+
+  it('WebSocket 中继模式下常规包单帧直发、超 80 KiB 自动分片并按来源 peer 重组，非法 base64 不抛错', () => {
+    const room = createMockVibeRoom(false) as ReturnType<typeof createMockVibeRoom> & { __wsRelay?: boolean }
+    room.__wsRelay = true
+
+    // 10 KiB 在 WS 中继下不切分（避免多余开销）
+    expect(sendChunked(room, { kind: 'state_snapshot', pad: 'a'.repeat(10_000) })).toBe(true)
+    expect(room.sent).toHaveLength(1)
+    expect((room.sent[0]!.message as { kind?: string }).kind).toBe('state_snapshot')
+
+    // 95 KiB 超过 80 KiB 阈值，安全分片并在接收端重组还原
+    room.sent.length = 0
+    const bigPayload = { kind: 'settlement_final', payload: '池州麻将'.repeat(10_000) }
+    expect(sendChunked(room, bigPayload, 'peer-2')).toBe(true)
+    expect(room.sent.length).toBeGreaterThan(1)
+    let assembled: unknown = null
+    for (const item of room.sent) {
+      expect(item.to).toBe('peer-2')
+      assembled = unwrapChunk(item.message, 'host-peer')
+    }
+    expect(assembled).toEqual(bigPayload)
+
+    // 非法 base64 与越界分片静默返回 null，不抛出异常
+    expect(unwrapChunk({ kind: '__chunk', id: 'bad-1', index: 0, total: 1, data: '!!!not-base64!!!' }, 'peer-x')).toBeNull()
+    expect(unwrapChunk({ kind: '__chunk', id: 'bad-2', index: 0, total: 999, data: 'e30=' }, 'peer-x')).toBeNull()
+  })
+
+  it('收到房主 leave 事件时进入重连恢复并超时触发 onHostConnectionLost', () => {
+    vi.useFakeTimers()
+    const room = createMockVibeRoom(false)
+    const onHostConnectionLost = vi.fn()
+    const transport = createVibeRoomTransport({
+      getRoom: () => room,
+      onMessage: () => {},
+      onHostConnectionLost,
+    })
+    transport.open()
+
+    room.emitPeer({ type: 'leave', id: 'host-peer' })
+    vi.advanceTimersByTime(8000)
+    expect(onHostConnectionLost).toHaveBeenCalledOnce()
     transport.close()
   })
 })

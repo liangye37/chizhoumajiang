@@ -5,7 +5,7 @@ compatibility_date = "2026-01-01"
 [vars]
 # 逗号分隔的允许来源白名单（支持通配子域 `https://*.example.com` 与通配端口 `http://localhost:*`；
 # 如需允许任意来源，可改为 "*" 或清空）。自部署到其它域名时请在此添加你的页面域名。
-ALLOWED_ORIGINS = "https://liangye37.github.io,https://liangye.asia,https://*.liangye.asia,https://guoguo-labs.online,https://*.guoguo-labs.online,http://localhost:*,http://127.0.0.1:*"
+ALLOWED_ORIGINS = "https://mj.liangye.asia,https://liangye.asia,https://*.liangye.asia,https://liangye37.github.io,http://localhost:*,http://127.0.0.1:*"
 # 单个 6 位房间码最大同时在线成员数（4 名玩家 + 预留重连/旁观余量）
 MAX_PEERS_PER_ROOM = "8"
 # 单条 WebSocket 消息最大字节数（128 KiB）

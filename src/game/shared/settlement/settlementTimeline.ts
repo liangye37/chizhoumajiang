@@ -198,6 +198,8 @@ export function createSettlementTimeline<E extends SettlementEndOptions, S exten
 
     const activateWinEffect = () => {
       if (serial !== currentSerial) return
+      // 立绘引导段结束、光束启动前先清掉动作立绘，确保 reduced-motion 下也不会与 Three.js 光效重叠。
+      state.tableActionEvent.value = null
       if (isDiscardWin) {
         // 点炮牌在牌名音效和过渡等待期间仍保留在牌河，特效启动时才移入独立胡牌区。
         options.settleWinningDiscard?.(endOptions.sourceFrom, winTile, winnerIndex)

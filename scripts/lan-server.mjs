@@ -2,7 +2,7 @@
 /**
  * 局域网 / 热点联机一体服务器（零外部依赖，仅用 Node 内置模块）：
  * - 静态托管 dist/（端口默认 5173，监听 0.0.0.0）
- * - 同端口 /signal 提供与 signaling/server.py 完全兼容的 WebSocket 信令服务
+ * - 同端口 /signal 提供与 Cloudflare Workers 中继完全兼容的 WebSocket 信令与转发服务
  */
 import http from 'node:http'
 import fs from 'node:fs'
@@ -134,8 +134,16 @@ function wrapWebSocket(socket) {
     },
   }
 
+  const MAX_WS_PAYLOAD_BYTES = 4 * 1024 * 1024
+  let fragmentedBytes = 0
+
   socket.on('data', (chunk) => {
     alive = true
+    if (buffer.length + chunk.length > MAX_WS_PAYLOAD_BYTES * 2) {
+      ws.close()
+      emitClose()
+      return
+    }
     buffer = Buffer.concat([buffer, chunk])
     while (buffer.length >= 2) {
       const b0 = buffer[0]
@@ -151,8 +159,19 @@ function wrapWebSocket(socket) {
         offset = 4
       } else if (payloadLen === 127) {
         if (buffer.length < 10) return
-        payloadLen = Number(buffer.readBigUInt64BE(2))
+        const bigLen = buffer.readBigUInt64BE(2)
+        if (bigLen > BigInt(MAX_WS_PAYLOAD_BYTES)) {
+          ws.close()
+          emitClose()
+          return
+        }
+        payloadLen = Number(bigLen)
         offset = 10
+      }
+      if (payloadLen > MAX_WS_PAYLOAD_BYTES) {
+        ws.close()
+        emitClose()
+        return
       }
       const totalLen = offset + (masked ? 4 : 0) + payloadLen
       if (buffer.length < totalLen) return
@@ -182,18 +201,29 @@ function wrapWebSocket(socket) {
       if (opcode === 0x1) {
         if (fin) {
           fragmentedChunks = null
+          fragmentedBytes = 0
           const text = payload.toString('utf8')
           for (const fn of listeners.message) fn(text)
         } else {
           fragmentedChunks = [payload]
+          fragmentedBytes = payload.length
         }
         continue
       }
       if (opcode === 0x0 && fragmentedChunks) {
+        fragmentedBytes += payload.length
+        if (fragmentedBytes > MAX_WS_PAYLOAD_BYTES) {
+          fragmentedChunks = null
+          fragmentedBytes = 0
+          ws.close()
+          emitClose()
+          return
+        }
         fragmentedChunks.push(payload)
         if (fin) {
           const text = Buffer.concat(fragmentedChunks).toString('utf8')
           fragmentedChunks = null
+          fragmentedBytes = 0
           for (const fn of listeners.message) fn(text)
         }
       }
@@ -306,6 +336,8 @@ function attachSignaling(ws) {
     if (!roomId || !peerId) return
     const room = rooms.get(roomId)
     if (!room) return
+    // 同 peerId 静默重连后旧 socket 延迟关闭时，不能误删已替换的新活跃连接。
+    if (room.members.get(peerId) !== ws) return
     if (room.members.delete(peerId)) {
       if (room.members.size === 0) {
         rooms.delete(roomId)
@@ -317,21 +349,42 @@ function attachSignaling(ws) {
 }
 
 // ── HTTP 静态服务 + /signal 升级 ────────────────────────────────────────
+const distPrefix = distDir.endsWith(path.sep) ? distDir : `${distDir}${path.sep}`
+
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
+  let url
+  try {
+    url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
+  } catch {
+    res.writeHead(400)
+    res.end('Bad Request')
+    return
+  }
   if (url.pathname === '/api/lan-info') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify({ urls: getLanUrls() }))
     return
   }
 
-  let reqPath = decodeURIComponent(url.pathname)
+  let reqPath
+  try {
+    reqPath = decodeURIComponent(url.pathname)
+  } catch {
+    res.writeHead(400)
+    res.end('Bad Request')
+    return
+  }
   if (reqPath === '/') reqPath = '/index.html'
   const safePath = path.normalize(reqPath).replace(/^(\.\.[/\\])+/, '')
   let filePath = path.join(distDir, safePath)
 
-  if (!filePath.startsWith(distDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+  if ((!filePath.startsWith(distPrefix) && filePath !== distDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     filePath = path.join(distDir, 'index.html')
+  }
+  if (!fs.existsSync(filePath)) {
+    res.writeHead(404)
+    res.end('Not Found')
+    return
   }
   const ext = path.extname(filePath).toLowerCase()
   res.writeHead(200, {
@@ -342,7 +395,13 @@ const server = http.createServer((req, res) => {
 })
 
 server.on('upgrade', (req, socket) => {
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
+  let url
+  try {
+    url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
+  } catch {
+    socket.destroy()
+    return
+  }
   if (url.pathname !== '/signal') {
     socket.destroy()
     return

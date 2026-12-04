@@ -5,7 +5,6 @@
 import type { GamePlayer, Meld, TableActionType, TileType } from '../core/contracts/types'
 import type { RoundResult } from '../core/contracts/gamePort'
 import type { RuleVariant } from '../core/rules/ruleVariants'
-import { MATCH_HANDS } from '../core/local/localGameConfig'
 import type { TableThemeName } from '../../theme/themeIdentity'
 import { replayMatchSummary, roundLabelFor } from './format'
 import { toPlain } from './plain'
@@ -191,7 +190,7 @@ export function createReplayRecorder(options: ReplayRecorderOptions): ReplayReco
       rulesetId: meta.rulesetId,
       rulesetName: meta.rulesetName,
       matchType: frame.matchType,
-      matchName: frame.matchType === 'hanchan' ? '半庄场' : '东风场',
+      matchName: '无限局',
       gameMode: meta.gameMode ?? 'local',
       themeName: meta.themeName,
       players: matchPlayersOf(frame),
@@ -257,9 +256,9 @@ export function createReplayRecorder(options: ReplayRecorderOptions): ReplayReco
   const hooks: ReplayRecorderHooks = {
     roundStart(frame) {
       stats.roundStarts += 1
-      // 新场次判定：每场的第一局必为「东1局 本场0」；连庄只加本场、不重置局数。
+      // 新场次判定：每场的第一局必为「第1局 本场0」；连庄只加本场、不重置局数。
       if (!match || (frame.round === 1 && frame.honba === 0)) {
-        if (match) finalize('aborted')
+        if (match) finalize('finished')
         rounds.length = 0
         newMatch(frame)
       }
@@ -383,10 +382,8 @@ export function createReplayRecorder(options: ReplayRecorderOptions): ReplayReco
     finishAuto(standings) {
       const current = match
       if (!current) return null
-      const last = rounds[rounds.length - 1]
-      const matchLength = MATCH_HANDS[current.matchType]
-      const completed = Boolean(last && last.final && last.round >= matchLength)
-      return finalize(completed ? 'finished' : 'aborted', standings)
+      // 无限局不设局数上限：只要打完至少 1 局即记为已完成（0 局由 finalize 守卫跳过不落库）。
+      return finalize('finished', standings)
     },
     active() {
       return match !== null

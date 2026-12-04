@@ -19,7 +19,7 @@ export interface RoomConfig {
 
 function requireClient(): VibeHubSDK.Client {
   const client = getVibeClient()
-  if (!client) throw new Error('VibeHub 未初始化或未登录')
+  if (!client) throw new Error('联机服务未初始化')
   return client
 }
 

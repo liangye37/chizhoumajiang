@@ -127,6 +127,13 @@ export function buildReplayFrames(
     }))
 
     const localHand = [...frameHands[humanSeat]]
+    const rawDrawnIndex = frameDrawn[humanSeat] ?? -1
+    const displayHand = options.revealAll ? sortTilesWithJokers(localHand, round.jokerTiles) : localHand
+    const drawnTile = rawDrawnIndex >= 0 && rawDrawnIndex < localHand.length ? localHand[rawDrawnIndex] : null
+    const displayDrawnIndex = options.revealAll
+      ? (drawnTile ? displayHand.lastIndexOf(drawnTile) : -1)
+      : rawDrawnIndex
+    const localWinnerIndex = input.winnerIndex != null && input.winnerIndex >= 0 ? localOf(input.winnerIndex) : -1
     frames.push({
       table: {
         themeName: match.themeName,
@@ -145,7 +152,7 @@ export function buildReplayFrames(
         jokerTiles: [...round.jokerTiles],
         wildcardTiles: [...round.wildcardTiles],
         revealHands,
-        winnerIndex: input.winnerIndex ?? -1,
+        winnerIndex: localWinnerIndex,
         winEffect: null,
         winPresentation: input.winPresentation ?? null,
         dealAnimation: NEUTRAL_DEAL_ANIMATION,
@@ -158,8 +165,8 @@ export function buildReplayFrames(
         flipTile: round.flipTile,
         flipStack: round.flipStack ?? undefined,
       },
-      hand: options.revealAll ? sortTilesWithJokers(localHand, round.jokerTiles) : localHand,
-      drawnTileIndex: frameDrawn[humanSeat] ?? -1,
+      hand: displayHand,
+      drawnTileIndex: displayDrawnIndex,
       index: input.index,
       turn: input.turn,
       step,
@@ -167,7 +174,7 @@ export function buildReplayFrames(
       actorSeat,
       actorIsLocal: actorSeat !== null && localOf(actorSeat) === 0,
       settled: Boolean(input.settled),
-      winnerIndex: input.winnerIndex != null && input.winnerIndex >= 0 ? localOf(input.winnerIndex) : -1,
+      winnerIndex: localWinnerIndex,
       wallLeft,
       currentPlayer: currentPlayer < 0 ? -1 : localOf(currentPlayer),
       scores: [...frameScores],

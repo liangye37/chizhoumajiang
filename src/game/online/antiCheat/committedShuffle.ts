@@ -266,15 +266,17 @@ export function runCommittedShuffle(options: CommittedShuffleOptions): void {
         return
       }
     }
-    const combined = combineSeeds(entries.map(([seat, seed]) => `${seat}:${seed}`))
+    const combined = combineSeeds(entries.map(([seat]) => `${seat}:${seeds.get(seat) ?? ''}`))
     finished = true
+    clearTimeout(timeout)
     onComplete(shuffleTiles(tiles, combined), deriveDice(`${combined}:first`), deriveDice(`${combined}:second`))
   }
 
   const timeout = setTimeout(() => {
+    if (finished) return
     // 本地承诺可能仍在异步 hash 中；超时恢复只针对远端参与者，不能把
     // 自己也报告成“掉线座位”，否则房主会得到误导性的缺席名单。
-    onTimeout?.([...expectedSeats].filter((seat) => seat !== mySeat && !commitments.has(seat)))
+    onTimeout?.([...expectedSeats].filter((seat) => seat !== mySeat && (!commitments.has(seat) || !seeds.has(seat))))
     fail(`洗牌承诺超时（${timeoutMs}ms 内未完成）`)
   }, timeoutMs)
 

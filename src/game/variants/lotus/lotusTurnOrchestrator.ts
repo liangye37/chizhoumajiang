@@ -322,16 +322,37 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
   }
 
   function visibleTilesFor(playerIndex: number) {
-    return state.players.flatMap((player, index) => index === playerIndex
-      ? [...player.hand, ...player.melds.flatMap((meld) => meld.tiles), ...player.discards]
-      : [...player.discards, ...player.melds.flatMap((meld) => meld.tiles)])
+    const flip = state.flipTile.value ? [state.flipTile.value] : []
+    return [
+      ...flip,
+      ...state.players.flatMap((player, index) => index === playerIndex
+        ? [
+            ...player.hand,
+            ...player.melds.flatMap((meld) => meld.tiles),
+            ...player.discards,
+            ...(player.greenDiscards ?? []),
+            ...(player.paofengPair ?? []),
+          ]
+        : [
+            ...player.discards,
+            ...player.melds.flatMap((meld) => meld.tiles),
+            ...(player.greenDiscards ?? []),
+            ...(player.paofengPair ?? []),
+          ]),
+    ]
   }
 
   function publicTilesFor(_playerIndex: number) {
-    return state.players.flatMap((player) => [
-      ...player.discards,
-      ...player.melds.flatMap((meld) => meld.tiles),
-    ])
+    const flip = state.flipTile.value ? [state.flipTile.value] : []
+    return [
+      ...flip,
+      ...state.players.flatMap((player) => [
+        ...player.discards,
+        ...player.melds.flatMap((meld) => meld.tiles),
+        ...(player.greenDiscards ?? []),
+        ...(player.paofengPair ?? []),
+      ]),
+    ]
   }
 
   function upperLastDiscardFor(playerIndex: number) {
@@ -617,7 +638,8 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
             }
             return options.endGame(playerIndex, {
               selfDraw: true,
-              kongBloom: api.isKongDraw(playerIndex),
+              // 池州麻将不额外设杠上开花 ×2（已有明杠+1倍/暗杠+2倍），发财补尾亦按普通自摸计。
+              kongBloom: false,
               winHand: [...player.hand],
               ...(caughtPaofengSeat !== undefined ? { caughtPaofengSeat } : {}),
             })
@@ -651,7 +673,8 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
             return beginTurn(playerIndex, { fromTail: true, ...(forbidDice ? { forbidDice: true } : {}) })
           }
           case 'paofeng': {
-            const pair = state.paofengSeat.value === null && !turnOptions.skipDraw
+            const effectiveSkipDraw = Boolean(turnOptions.skipDraw) && !Boolean(turnOptions.preDrawn)
+            const pair = state.paofengSeat.value === null && !effectiveSkipDraw
               ? findPaofengPair(player.hand, options.structuralMeldCount(playerIndex), state.jokerTiles.value)
               : null
             if (!pair) {
@@ -691,11 +714,20 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
               await options.performConcealedKong(playerIndex, eligibility.autoConcealedKongTile, { noContinue: true })
               if (api.hasSettled()) return
             }
-            options.announce(`${player.name} 直杠!`, 'gold')
+            const caughtPaofengSeat = state.paofengSeat.value !== null && playerIndex !== state.paofengSeat.value
+              ? state.paofengSeat.value
+              : undefined
+            if (caughtPaofengSeat !== undefined) {
+              state.paofengSeat.value = null
+              options.announce(`${player.name} 捉!`, 'red')
+            } else {
+              options.announce(`${player.name} 直杠!`, 'gold')
+            }
             return options.endGame(playerIndex, {
               selfDraw: true,
               straightKongWin: true,
               winHand: [...player.hand],
+              ...(caughtPaofengSeat !== undefined ? { caughtPaofengSeat } : {}),
             })
           }
           case 'roll-dice': {

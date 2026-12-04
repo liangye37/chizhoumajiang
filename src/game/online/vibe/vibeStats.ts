@@ -1,6 +1,5 @@
-// 个人战绩走 vibe.save（本人读写本人）：替代后端 match_players 聚合统计。
-// 玩家对局结束后调用 updatePlayerStats 写入自己的战绩，StatsOverlay 用 getPlayerStats 读取。
-// 注意：vibe.save 是「本人读写」，只能做个人战绩，做不了跨玩家全服榜。
+// 个人战绩走本地持久化 save（本人读写本人）：记录局数、胜局与累计分差。
+// 玩家对局结束后调用 updatePlayerStats 写入自己的战绩，可通过 getPlayerStats 读取。
 import { getVibeClient } from './vibeClient'
 
 export interface PlayerStats {

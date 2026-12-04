@@ -1,9 +1,16 @@
 import type { TileType } from '../../core/contracts/types'
 import { TILE_TYPES } from '../../core/rules/tiles'
 
+export interface TileSubstituteSpec {
+  /** 替代牌面（如红中），仅作为目标钻牌牌面的普通牌参与成牌，不当万能牌。 */
+  tiles: readonly TileType[]
+  asTile: TileType
+}
+
 export interface HandProgressOptions {
   exposedMelds: number
   wildcardTiles?: readonly TileType[]
+  substituteTiles?: TileSubstituteSpec
   visibleTiles?: readonly TileType[]
   waitingTiles: (hand: TileType[], exposedMelds: number) => TileType[]
   /** 门清玩法额外支持的特殊牌型；莲花麻将启用。 */
@@ -55,19 +62,42 @@ function remaining(tile: TileType, visibleTiles: readonly TileType[]) {
   return Math.max(0, 4 - seen)
 }
 
+function splitHand(
+  hand: readonly TileType[],
+  wildcards: ReadonlySet<TileType>,
+  substituteTiles?: TileSubstituteSpec,
+): { natural: TileType[]; jokerCount: number } {
+  const subs = substituteTiles && substituteTiles.tiles.length > 0 ? new Set(substituteTiles.tiles) : null
+  const natural: TileType[] = []
+  let jokerCount = 0
+  for (const tile of hand) {
+    if (wildcards.has(tile)) {
+      jokerCount += 1
+    } else if (subs && subs.has(tile)) {
+      natural.push(substituteTiles!.asTile)
+    } else {
+      natural.push(tile)
+    }
+  }
+  return { natural, jokerCount }
+}
+
 /**
  * 标准 4 面子 + 1 将向听。DFS 同时枚举刻子、顺子、对子和搭子；
- * 万能牌按缺张补入，因此白板癞子和翻精都能参与结构计算。
+ * 万能牌按缺张补入，替代牌按目标普通牌面计入自然手牌，不当万能牌。
  */
 export function standardShanten(
   hand: readonly TileType[],
   exposedMelds = 0,
   wildcardTiles: readonly TileType[] = [],
+  substituteTiles?: TileSubstituteSpec,
 ): number {
   const wildcards = new Set(wildcardTiles)
-  const natural = hand.filter((tile) => !wildcards.has(tile))
-  const jokerCount = hand.length - natural.length
-  const cacheKey = `${exposedMelds}|${[...wildcards].sort().join(',')}|${[...hand].sort().join(',')}`
+  const { natural, jokerCount } = splitHand(hand, wildcards, substituteTiles)
+  const subKey = substituteTiles?.tiles.length
+    ? `${[...substituteTiles.tiles].sort().join(',')}>${substituteTiles.asTile}`
+    : ''
+  const cacheKey = `${exposedMelds}|${[...wildcards].sort().join(',')}|${subKey}|${[...hand].sort().join(',')}`
   const cached = standardCache.get(cacheKey)
   if (cached !== undefined) return cached
   const counts = countTiles(natural)
@@ -156,10 +186,11 @@ const ORPHANS = new Set<TileType>([
   'east', 'south', 'west', 'north', 'red', 'green', 'white',
 ])
 
-function sevenPairsShanten(hand: readonly TileType[], wildcardTiles: ReadonlySet<TileType>) {
+function sevenPairsShanten(hand: readonly TileType[], wildcardTiles: ReadonlySet<TileType>, substituteTiles?: TileSubstituteSpec) {
+  const { natural, jokerCount } = splitHand(hand, wildcardTiles, substituteTiles)
   const counts = new Map<TileType, number>()
-  let jokers = 0
-  hand.forEach((tile) => wildcardTiles.has(tile) ? jokers += 1 : counts.set(tile, (counts.get(tile) ?? 0) + 1))
+  natural.forEach((tile) => counts.set(tile, (counts.get(tile) ?? 0) + 1))
+  let jokers = jokerCount
   let pairs = 0
   let singles = 0
   counts.forEach((count) => { pairs += Math.floor(count / 2); singles += count % 2 })
@@ -170,9 +201,8 @@ function sevenPairsShanten(hand: readonly TileType[], wildcardTiles: ReadonlySet
   return Math.max(0, 6 - pairs + Math.max(0, 7 - counts.size - Math.ceil(jokers / 2)))
 }
 
-function thirteenOrphansShanten(hand: readonly TileType[], wildcardTiles: ReadonlySet<TileType>) {
-  const natural = hand.filter((tile) => !wildcardTiles.has(tile))
-  const jokers = hand.length - natural.length
+function thirteenOrphansShanten(hand: readonly TileType[], wildcardTiles: ReadonlySet<TileType>, substituteTiles?: TileSubstituteSpec) {
+  const { natural, jokerCount: jokers } = splitHand(hand, wildcardTiles, substituteTiles)
   const unique = new Set(natural.filter((tile) => ORPHANS.has(tile))).size
   const hasPair = [...ORPHANS].some((tile) => natural.filter((item) => item === tile).length >= 2)
   const missing = Math.max(0, 13 - unique - jokers)
@@ -189,9 +219,8 @@ function spacedSuitCount(ranks: number[]) {
   return dp.length ? Math.max(...dp) : 0
 }
 
-function shiSanLanShanten(hand: readonly TileType[], wildcardTiles: ReadonlySet<TileType>) {
-  const natural = hand.filter((tile) => !wildcardTiles.has(tile))
-  const jokers = hand.length - natural.length
+function shiSanLanShanten(hand: readonly TileType[], wildcardTiles: ReadonlySet<TileType>, substituteTiles?: TileSubstituteSpec) {
+  const { natural, jokerCount: jokers } = splitHand(hand, wildcardTiles, substituteTiles)
   const honors = new Set(natural.filter((tile) => !/^[mps][1-9]$/.test(tile))).size
   const suited = ['m', 'p', 's'].reduce((sum, suit) => sum + spacedSuitCount(
     natural.filter((tile) => tile[0] === suit).map((tile) => Number(tile[1])),
@@ -201,13 +230,13 @@ function shiSanLanShanten(hand: readonly TileType[], wildcardTiles: ReadonlySet<
 
 function shantenOf(hand: readonly TileType[], options: HandProgressOptions) {
   const wildcardSet = new Set(options.wildcardTiles ?? [])
-  const standard = standardShanten(hand, options.exposedMelds, [...wildcardSet])
+  const standard = standardShanten(hand, options.exposedMelds, [...wildcardSet], options.substituteTiles)
   if (!options.specialHands || options.exposedMelds > 0) return standard
   return Math.min(
     standard,
-    sevenPairsShanten(hand, wildcardSet),
-    thirteenOrphansShanten(hand, wildcardSet),
-    shiSanLanShanten(hand, wildcardSet),
+    sevenPairsShanten(hand, wildcardSet, options.substituteTiles),
+    thirteenOrphansShanten(hand, wildcardSet, options.substituteTiles),
+    shiSanLanShanten(hand, wildcardSet, options.substituteTiles),
   )
 }
 

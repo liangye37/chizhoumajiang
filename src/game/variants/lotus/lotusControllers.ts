@@ -372,14 +372,15 @@ export class LotusAiController implements LotusController {
   }
 
   async requestDiscardHu(ctx: LotusHuContext): Promise<LotusHuAction> {
-    if (ctx.canGang && projectKongBloom({
+    if (ctx.canGang && !ctx.jokers.includes(ctx.tile) && projectKongBloom({
       kind: 'discard-gang', hand: ctx.hand, exposedMelds: ctx.exposedMelds,
       jokers: ctx.jokers, tile: ctx.tile, visibleTiles: ctx.visibleTiles,
     }).guaranteedKongBloom) return { kind: 'gang' }
+    const substitutes = computeJokerSubstitutes(ctx.jokers)
     return (ctx.ruleset ?? LOTUS_RULESET).win.isWinningHand(
       [...ctx.hand, ctx.tile],
       ctx.exposedMelds,
-      { jokers: ctx.jokers, ordinaryJokers: (ctx.jokers.includes(ctx.tile) || ctx.tile === 'white') ? [ctx.tile] : [], jokerSubstitutes: ['white'] },
+      { jokers: ctx.jokers, ordinaryJokers: (ctx.jokers.includes(ctx.tile) || substitutes.includes(ctx.tile)) ? [ctx.tile] : [], jokerSubstitutes: substitutes },
     )
       ? { kind: 'win' }
       : { kind: 'pass' }

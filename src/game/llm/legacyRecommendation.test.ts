@@ -12,7 +12,7 @@ function recommendation(input: DecisionInput) {
 
 it('翻精早巡：推荐不继续选 3 向听 0 进张的低安全牌（对局 round-3/window/8）', () => {
   const hand: TileType[] = [
-    'm1', 'm1', 'p3', 'p7', 'p9', 'p9', 's1', 's2', 's2', 's4', 'north', 'red', 'white', 'east',
+    'm1', 'm1', 'p3', 'p7', 'p9', 'p9', 's1', 's2', 's2', 's4', 'north', 'red', 'm2', 'east',
   ]
   const publicTiles: TileType[] = ['p1', 's8', 'm4', 's8', 'north', 'm4']
   const chosen = recommendation({
@@ -27,7 +27,7 @@ it('翻精早巡：推荐不继续选 3 向听 0 进张的低安全牌（对局 
 })
 
 it('翻精吃后早巡：安全度相同时推荐使用已算出的向听，回退仍是合法弃牌', () => {
-  const hand: TileType[] = ['m7', 'm9', 'p7', 'p8', 's4', 's5', 'west', 'north', 'red', 'red', 'white']
+  const hand: TileType[] = ['m7', 'm9', 'p7', 'p8', 's4', 's5', 'west', 'north', 'red', 'red', 'm5']
   // 手牌与精牌取自 round-2/window/15；清空公共牌让各候选安全度相同。
   const publicTiles: TileType[] = []
   const chosen = recommendation({

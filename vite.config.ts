@@ -13,7 +13,7 @@ export default defineConfig({
     // 中带有 src 路径的历史工作区副本。
     dir: './src',
     // 单测只跑 src 下的 *.test.ts / *.spec.ts。Playwright 的 e2e（tests/e2e）走
-    // `npm run test:e2e`，不能被 vitest 收集，否则 @playwright/test 的
+    // `pnpm test:e2e`，不能被 vitest 收集，否则 @playwright/test 的
     // test.describe.configure() 会在这里报错。
     exclude: ['**/node_modules/**', '**/dist/**', 'tests/e2e/**'],
   },

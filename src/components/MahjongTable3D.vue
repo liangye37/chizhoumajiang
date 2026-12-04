@@ -169,9 +169,13 @@ async function loadTableSurfaceTexture(theme: TableTheme | undefined) {
 }
 
 async function loadTileBackTexture(themeName: TileAssetTheme) {
-  if (themeName !== 'llmAnime') return undefined
+  if (themeName !== 'llmAnime' || destroyed || !renderer) return undefined
   try {
     const texture = await new THREE.TextureLoader().loadAsync(tileBackUrl(themeName))
+    if (destroyed || !renderer) {
+      texture.dispose()
+      return undefined
+    }
     texture.colorSpace = THREE.SRGBColorSpace
     texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping
     texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8)
@@ -363,13 +367,14 @@ onMounted(async () => {
   const activeThemeName = (props.themeName ?? new URLSearchParams(window.location.search).get('theme') ?? 'jade') as TileAssetTheme
   // llmAnime 默认走二次元 cel；?animeTable=0 可强制关闭回退写实 PBR。
   animeTable = activeThemeName === 'llmAnime' && new URLSearchParams(window.location.search).get('animeTable') !== '0'
-  const activeTheme = tableThemeByName(activeThemeName)
-  // 真机降低牌体圆角细分（segments→2）：RoundedBoxGeometry 三角面数随 segments² 增长，
-  // 是 494k 三角面的主要来源之一；桌面保持原细分（llmAnime=4）。
-  if (isMobileLike) {
-    const base = activeTheme.tileGeometry ?? { segments: 6, baseRadius: .07, capRadius: .072 }
-    activeTheme.tileGeometry = { ...base, segments: 2 }
-  }
+  const baseTheme = tableThemeByName(activeThemeName) ?? tableThemeByName('jade')
+  // 拷贝而不原地修改模块级 TABLE_THEMES 单例；真机降低牌体圆角细分（segments→2）。
+  const activeTheme = isMobileLike
+    ? {
+        ...baseTheme,
+        tileGeometry: { ...(baseTheme.tileGeometry ?? { segments: 6, baseRadius: .07, capRadius: .072 }), segments: 2 },
+      }
+    : baseTheme
   renderProfile = tableSceneRenderProfile(activeThemeName)
 
   // 真机性能：触屏设备把 llmAnime 的 VSM 2048 软阴影降为 PCFSoft 1024，
@@ -408,6 +413,24 @@ onMounted(async () => {
   }
 
   renderer = new THREE.WebGLRenderer({ canvas: canvas.value, antialias: aaEnabled, alpha: true, powerPreference: 'high-performance' })
+  const canvasElement = canvas.value
+  const handleContextLost = (event: Event) => {
+    event.preventDefault()
+    cancelAnimationFrame(animationFrame)
+    animationFrame = 0
+  }
+  const handleContextRestored = () => {
+    if (destroyed || !renderer) return
+    tableTiles?.rebuild({ reuseInstances: false })
+    tableScene?.updateMachineTexture()
+    invalidate()
+  }
+  canvasElement?.addEventListener('webglcontextlost', handleContextLost, false)
+  canvasElement?.addEventListener('webglcontextrestored', handleContextRestored, false)
+  cleanupContextListeners = () => {
+    canvasElement?.removeEventListener('webglcontextlost', handleContextLost, false)
+    canvasElement?.removeEventListener('webglcontextrestored', handleContextRestored, false)
+  }
   applyRendererProfile(renderer, renderProfile)
   if (cheapTable || animeTable) renderer.shadowMap.enabled = false
   renderer.setClearColor(0x050706, 0)
@@ -451,6 +474,7 @@ onMounted(async () => {
   scene.add(keyLight.target)
   shadowLight = keyLight
   const surfaceTexture = await loadTableSurfaceTexture(activeTheme)
+  if (destroyed) return
   const tileBackTexture = await loadTileBackTexture(activeThemeName)
   if (destroyed) return
   const rimLight = new THREE.DirectionalLight(activeTheme?.rimLight?.color ?? 0x3acb8b, activeTheme?.rimLight?.intensity ?? 1.6)
@@ -588,10 +612,12 @@ onMounted(async () => {
 })
 
 let hadOverlayMeshes = false
+let cleanupContextListeners: (() => void) | null = null
 
 watch(
   () => (props.players.map((player) => [
     player.hand.length,
+    props.revealHands ? player.hand.join(',') : '',
     player.concealedTileCount,
     player.drawnTileIndex,
     player.discards.join(','),
@@ -656,6 +682,8 @@ watch(() => props.currentPlayer, () => {
 
 onBeforeUnmount(() => {
   destroyed = true
+  cleanupContextListeners?.()
+  cleanupContextListeners = null
   cancelAnimationFrame(animationFrame)
   perfHud?.destroy()
   perfHud = null

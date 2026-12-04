@@ -50,7 +50,7 @@ test('vibehub 单人模式启用 LLM 后使用大模型专属主题', async ({ p
 
   await expect(page.locator('main.game-app')).toHaveAttribute('data-table-theme', 'llm')
   const textureResponse = page.waitForResponse((response) => response.url().endsWith('/img/llm-table.webp'))
-  await page.getByRole('button', { name: /开始东风场/ }).click()
+  await page.getByRole('button', { name: /开始对局/ }).click()
   expect((await textureResponse).ok()).toBe(true)
   await expect(page.locator('.table-loading')).toBeHidden({ timeout: 30_000 })
   await expect(page.locator('.game-table-hud')).toHaveAttribute('data-table-theme', 'llm')
@@ -77,7 +77,6 @@ test('vibehub 房主的大模型房间主题同步到客户端并用于联机牌
     }, llmSettings)
 
     await host.getByRole('button', { name: '创建房间', exact: true }).click()
-    await host.getByRole('button', { name: '确认创建', exact: true }).click()
     await acceptDisclaimerIfShown(host)
     await host.locator('.room-code strong').waitFor({ timeout: 20_000 })
     const roomCode = (await host.locator('.room-code strong').innerText()).trim()
@@ -95,13 +94,6 @@ test('vibehub 房主的大模型房间主题同步到客户端并用于联机牌
 
     // 客户端原本是 jade，收到房主 roster 后必须切成 llm。
     await expect(client.locator('main.game-app')).toHaveAttribute('data-table-theme', 'llm', { timeout: 15_000 })
-
-    // 配置一个房主浏览器运行的 DeepSeek 座位，并验证客户端收到公开身份。
-    const llmPicks = host.getByTestId('room-llm-pick')
-    await expect(llmPicks).toHaveCount(2)
-    await llmPicks.first().selectOption({ index: 1 })
-    await expect(host.locator('.room-seat.llm-planned')).toHaveCount(1)
-    await expect(client.locator('.room-seat.llm-planned')).toHaveCount(1, { timeout: 15_000 })
 
     await host.getByRole('button', { name: '准备 / 取消准备', exact: true }).click()
     await client.getByRole('button', { name: '准备 / 取消准备', exact: true }).click()

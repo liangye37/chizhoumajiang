@@ -492,7 +492,7 @@ function configureDimmedHorseMaterial<T extends THREE.Material>(clone: T): T {
 }
 function dimmedClone(material: THREE.Material) {
   if (!dimmedMaterialCache.has(material)) {
-    const clone = configureDimmedHorseMaterial(material.clone())
+    const clone = own(configureDimmedHorseMaterial(material.clone()))
     dimmedMaterialCache.set(material, clone)
   }
   return dimmedMaterialCache.get(material)!
@@ -501,7 +501,7 @@ function dimmedClone(material: THREE.Material) {
 function makeDimmedFaceMaterial(tile: TileType) {
   const key = `dim:${tile}`
   if (faceMaterials.has(key)) return faceMaterials.get(key)
-  const material = configureDimmedHorseMaterial(makeFaceMaterial(tile).clone())
+  const material = own(configureDimmedHorseMaterial(makeFaceMaterial(tile).clone()))
   faceMaterials.set(key, material)
   return material
 }
@@ -907,11 +907,12 @@ function addTable() {
   if (theme.woodTrim) {
     // 顶面：全幅木纹 + 噪点凹凸/光泽不均；立面（内/外/底面）：纯色木料，避免立面 UV 拉伸成塑料感。
     const woodFinish = theme.woodTrimMaterial ?? {}
+    const woodDetail = makeWoodDetailTexture()
     const woodTop = own(tileMaterial({
       map: makeWoodTexture(),
-      bumpMap: makeWoodDetailTexture(),
+      bumpMap: woodDetail,
       bumpScale: .01,
-      roughnessMap: makeWoodDetailTexture(),
+      roughnessMap: woodDetail,
       color: 0xffffff,
       roughness: .45,
       metalness: .05,
@@ -1003,9 +1004,9 @@ function addTable() {
       addStaticMesh(new THREE.BoxGeometry(.09, .06, accentLength), accentMaterial, -accentOffset, accentY, -1.65)
       addStaticMesh(new THREE.BoxGeometry(.09, .06, accentLength), accentMaterial, accentOffset, accentY, -1.65)
 
-      const ornamentGeometry = new THREE.TorusGeometry(.18, .035, 8, 18, Math.PI * 1.6)
+      const ornamentGeometry = own(new THREE.TorusGeometry(.18, .035, 8, 18, Math.PI * 1.6))
       ;[[-accentOffset, -1.65, Math.PI / 2], [accentOffset, -1.65, -Math.PI / 2], [0, -1.65 - accentOffset, 0], [0, -1.65 + accentOffset, Math.PI]].forEach(([x, z, rotation]) => {
-        const ornament = addStaticMesh(ornamentGeometry.clone(), accentMaterial, x, accentY + .025, z)
+        const ornament = addStaticMesh(ornamentGeometry, accentMaterial, x, accentY + .025, z)
         ornament.rotation.x = Math.PI / 2
         ornament.rotation.z = rotation
       })

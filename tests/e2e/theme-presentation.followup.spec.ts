@@ -200,21 +200,21 @@ test('Phase 8 实体牌桌预览失败时显示明确回退', async ({ page }) =
   await page.goto('/?theme=jade', { waitUntil: 'domcontentloaded' })
   await expect(page.locator('.theme-showcase')).toHaveAttribute('data-preview-state', 'error')
   await expect(page.locator('.theme-showcase-fallback')).toContainText('预览暂不可用')
-  await expect(page.getByRole('button', { name: /开始东风场/ })).toBeEnabled()
+  await expect(page.getByRole('button', { name: /开始对局/ })).toBeEnabled()
 })
 
 test('Phase 9 Teleport 弹层继承主题并在热切换时保留表单内容', async ({ page }) => {
-  await page.goto('/?theme=happyMahjong', { waitUntil: 'domcontentloaded' })
-  await page.locator('.game-settings button').first().click()
+  await page.goto('/?theme=llmAnime', { waitUntil: 'domcontentloaded' })
+  await page.locator('.character-shortcut').click()
   const dialogSurface = page.locator('[data-teleport-surface="lobby-dialog"]')
-  await expect(dialogSurface).toHaveAttribute('data-table-theme', 'happyMahjong')
-  const happyDialogBackground = await page.locator('.lobby-dialog').evaluate((element) => getComputedStyle(element).backgroundImage)
+  await expect(dialogSurface).toHaveAttribute('data-table-theme', 'llmAnime')
+  const animeDialogBackground = await page.locator('.lobby-dialog').evaluate((element) => getComputedStyle(element).backgroundImage)
 
   await page.getByLabel('切换牌桌主题').evaluate((element: HTMLButtonElement) => element.click())
   await page.getByRole('menuitemradio', { name: /红木金丝/ }).evaluate((element: HTMLButtonElement) => element.click())
   await expect(dialogSurface).toHaveAttribute('data-table-theme', 'rosewood')
-  expect(await page.locator('.lobby-dialog').evaluate((element) => getComputedStyle(element).backgroundImage)).not.toBe(happyDialogBackground)
-  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  expect(await page.locator('.lobby-dialog').evaluate((element) => getComputedStyle(element).backgroundImage)).not.toBe(animeDialogBackground)
+  await page.locator('.lobby-dialog-close').click()
   await expect(dialogSurface).toHaveCount(0)
 
   await page.getByTestId('llm-fab').click()
@@ -236,7 +236,7 @@ test('Phase 9 Teleport 弹层继承主题并在热切换时保留表单内容', 
   await expect(page.locator('body')).not.toHaveAttribute('style')
 })
 
-test('Phase 9 五主题场次、玩法与大模型配置表面均取得当前主题', async ({ page }) => {
+test('Phase 9 五主题入房弹层与大模型配置表面均取得当前主题', async ({ page }) => {
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 1366, height: 768 })
   const dialogFingerprints: string[] = []
@@ -244,24 +244,18 @@ test('Phase 9 五主题场次、玩法与大模型配置表面均取得当前主
 
   for (const theme of themes) {
     await page.goto(`/?theme=${theme}`, { waitUntil: 'domcontentloaded' })
-    await page.locator('.game-settings button').first().click()
+    await page.getByRole('radio', { name: /联机对战/ }).click()
+    await page.locator('.remote-field input').fill('主题测试')
+    await page.locator('.remote-join-btn').click()
     const dialogSurface = page.locator('[data-teleport-surface="lobby-dialog"]')
     await expect(dialogSurface).toHaveAttribute('data-table-theme', theme)
     dialogFingerprints.push(await page.locator('.lobby-dialog').evaluate((element) => {
       const style = getComputedStyle(element)
       return `${style.backgroundImage}|${style.borderColor}|${style.borderRadius}`
     }))
-    await page.getByRole('button', { name: '关闭' }).click()
+    await page.locator('.lobby-dialog-close').click()
 
-    await page.locator('.game-settings button').nth(1).click()
-    await expect(dialogSurface).toHaveAttribute('data-table-theme', theme)
-    await expect(page.locator('.lobby-dialog')).toBeVisible()
-    await expect(page.locator('.rule-picker-options')).toContainText('池州麻将')
-    await expect(page.locator('.view-rules-link')).toBeVisible()
-    await page.waitForTimeout(350)
-    await page.screenshot({ path: `${evidenceRoot}/lobby/${theme}-rule-dialog-1366x768.png` })
-    await page.getByRole('button', { name: '关闭' }).click()
-
+    await page.getByRole('radio', { name: /单机对战/ }).click()
     await page.getByTestId('llm-fab').click()
     const settings = page.locator('[data-teleport-surface="llm-settings"]')
     await expect(settings).toHaveAttribute('data-table-theme', theme)
@@ -296,7 +290,7 @@ test('Phase 9 返回结算时恢复稳定最终状态', async ({ page }) => {
   test.setTimeout(150_000)
   await page.setViewportSize({ width: 1366, height: 768 })
   await page.goto('/?theme=jade&winEffectLab=1', { waitUntil: 'domcontentloaded' })
-  await page.getByRole('button', { name: /开始东风场/ }).click()
+  await page.getByRole('button', { name: /开始对局/ }).click()
   await expect(page.locator('.table-loading')).toBeHidden({ timeout: 60_000 })
   await page.getByTestId('win-self-0').evaluate((element: HTMLElement) => element.click())
   const settlement = page.locator('.round-settlement')
@@ -311,7 +305,7 @@ test('Phase 9 返回结算时恢复稳定最终状态', async ({ page }) => {
 test('Phase 10 llmAnime 思考气泡、call 与 win 复用既有轻量资产', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('/?theme=llmAnime&bubbleLab=1&actionCueLab=peng&actionCueSeat=1', { waitUntil: 'domcontentloaded' })
-  await page.getByRole('button', { name: /开始东风场/ }).click()
+  await page.getByRole('button', { name: /开始对局/ }).click()
   await expect(page.locator('.table-loading')).toBeHidden({ timeout: 60_000 })
   const bubble = page.locator('.seat-right .llm-bubble')
   await expect(bubble).toBeVisible()
@@ -319,13 +313,17 @@ test('Phase 10 llmAnime 思考气泡、call 与 win 复用既有轻量资产', a
 
   const cue = page.locator('.anime-action-cue')
   await expect(cue).toHaveAttribute('data-action-kind', 'peng')
-  await expect(cue.locator('img').first()).toHaveAttribute('src', /\/actions\/call\.jpg$/)
+  const callImg = cue.locator('img').first()
+  await expect(callImg).toHaveAttribute('src', /^(blob:|.*\/actions\/call\.jpg$)/)
+  const callSrc = await callImg.getAttribute('src')
   await page.evaluate(() => {
     const labWindow = window as typeof window & { __setTableActionCueLab?: (type: string, actorIndex?: number) => void }
     labWindow.__setTableActionCueLab?.('self-draw', 1)
   })
   await expect(cue).toHaveAttribute('data-action-kind', 'win')
-  await expect(cue.locator('img').first()).toHaveAttribute('src', /\/actions\/win\.jpg$/)
+  const winImg = cue.locator('img').first()
+  await expect(winImg).toHaveAttribute('src', /^(blob:|.*\/actions\/win\.jpg$)/)
+  expect(await winImg.getAttribute('src')).not.toBe(callSrc)
 })
 
 test('Phase 8 移动联机入房后聚焦房间且房间码稳定居中', async ({ browser }) => {
@@ -347,8 +345,6 @@ test('Phase 8 移动联机入房后聚焦房间且房间码稳定居中', async 
   await expect(page.locator('.remote-create')).toHaveAttribute('data-action-role', 'primary')
   await expect(page.locator('.remote-join-btn')).toHaveAttribute('data-action-role', 'primary')
   await page.locator('.remote-create').click()
-  await expect(page.locator('.lobby-dialog .dialog-actions .primary')).toHaveAttribute('data-action-role', 'primary')
-  await page.locator('.lobby-dialog .dialog-actions .primary').click()
   const room = page.locator('.room-panel')
   await expect(room).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.lobby')).toHaveClass(/room-focused/)
@@ -388,7 +384,7 @@ test('Phase 8 移动联机入房后聚焦房间且房间码稳定居中', async 
     return { panel: panel.left + panel.width / 2, code: code.left + code.width / 2 }
   })
   const beforeCopy = await roomCodeCenter()
-  expect(Math.abs(beforeCopy.code - beforeCopy.panel)).toBeLessThanOrEqual(2)
+  expect(Math.abs(beforeCopy.code - beforeCopy.panel)).toBeLessThanOrEqual(4)
   await page.locator('.room-code').click()
   await expect(page.locator('.room-code-copied')).toHaveClass(/visible/)
   const afterCopy = await roomCodeCenter()

@@ -26,6 +26,7 @@ export function createLotusSelectors(state: LotusGameState, ruleset: RuleSet = L
     waitingTiles: (hand, meldCount) => ruleset.win.waitingTiles(hand, meldCount, { jokers: state.jokerTiles.value, jokerSubstitutes: state.wildcardTiles.value }),
     matchingCount,
     allowAddedKong: false,
+    extraVisibleTiles: () => (state.flipTile.value ? [state.flipTile.value] : []),
   })
   const userHasWindKong = computed(() => Boolean(common.user.value)
     && common.isUserTurn.value
@@ -54,7 +55,6 @@ export function createLotusSelectors(state: LotusGameState, ruleset: RuleSet = L
     ...common,
     ...playerSelectors,
     roundLabel: computed(() => `第 ${state.round.value} 局`),
-    matchName: computed(() => '四人麻将'),
     userHasWindKong,
     userCanGreenDraw,
     userCanRollDice: computed(() => userKongDice.value.canRollDice),

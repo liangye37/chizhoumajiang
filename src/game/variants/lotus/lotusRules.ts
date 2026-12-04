@@ -564,14 +564,6 @@ export function scoreFan(
     fan *= 2
     patterns.push({ label: '自摸', multiplier: 2 })
   }
-  if (flags.robbedKong) {
-    fan *= 2
-    patterns.push({ label: '抢杠胡', multiplier: 2 })
-  }
-  if (flags.kongBloom) {
-    fan *= 2
-    patterns.push({ label: '杠上开花', multiplier: 2 })
-  }
   if (flags.dealer) {
     fan *= 2
     patterns.push({ label: '庄家', multiplier: 2 })

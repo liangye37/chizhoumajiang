@@ -84,8 +84,8 @@ export function createDicePresenter(options: DicePresenterOptions) {
     dice.push(die)
     if (options.anime && shadowTexture) {
       const shadowPlane = new THREE.Mesh(
-        new THREE.PlaneGeometry(.8, .8),
-        new THREE.MeshBasicMaterial({ map: shadowTexture, transparent: true, depthWrite: false }),
+        options.own(new THREE.PlaneGeometry(.8, .8)),
+        options.own(new THREE.MeshBasicMaterial({ map: shadowTexture, transparent: true, depthWrite: false })),
       )
       shadowPlane.rotation.x = -Math.PI / 2
       group.add(shadowPlane)

@@ -515,7 +515,7 @@ export function startHostGame<TController>(options: HostGameRunnerOptions<TContr
     }
   })
 
-  // 客户端已收到胡牌特效但缺失最终结算时，按业务事件请求一次权威事实补发。
+  // 客户端已收到胡牌特效但缺失最终结算，或对局期长时间静默探活时，按业务事件单次补发权威事实。
   // 只接受当前真人座位、当前引擎代次和当前手牌标识；不建立周期同步。
   room.onMessage((message, fromPeerId) => {
     if (!active || typeof message !== 'object' || message === null) return
@@ -524,11 +524,31 @@ export function startHostGame<TController>(options: HostGameRunnerOptions<TContr
     const seatState = seatStates.find((state) => state.peerId === fromPeerId)
     if (!seatState || request.authorityEpoch !== authorityEpoch) return
     if (request.round !== game.round.value || request.honba !== game.honba.value) return
-    if (game.phase.value !== 'settled' || game.result.value == null) return
-    console.warn('[host] 收到结算事实单次补发请求', {
-      seat: seatState.seat, round: request.round, honba: request.honba,
-    })
-    broadcastAll(true)
+    if (game.phase.value === 'settled' && game.result.value != null) {
+      console.warn('[host] 收到结算事实单次补发请求', {
+        seat: seatState.seat, round: request.round, honba: request.honba,
+      })
+      broadcastAll(true)
+      return
+    }
+    // 非结算期静默探活：单次定向回发该座位最新权威快照，避免客户端 40s 探活误断连。
+    if (game.players.length === 4 && seatState.peerId) {
+      const pending = typeof (asDisconnectable(seatState.controller!).getPendingRequestMeta) === 'function'
+        ? asDisconnectable(seatState.controller!).getPendingRequestMeta()
+        : null
+      snapshotSequence += 1
+      const seatSnapshot = serializeStateToSnapshot(game, seatState.seat, {
+        ...context,
+        sequence: snapshotSequence,
+        requestId: pending?.requestId ?? null,
+        requestSeq: pending?.requestSeq ?? null,
+        includeWall: false,
+      })
+      if (!verifySnapshot(seatSnapshot).length) {
+        room.send(seatSnapshot, seatState.peerId)
+        diagTx(`liveness-snapshot seat=${seatState.seat} seq=${snapshotSequence}`, seatState.peerId)
+      }
+    }
   })
 
   // 用真实昵称/头像覆盖默认 PLAYER_SEED。每局开局 resetPlayers 会用 PLAYER_SEED 重建玩家，
@@ -575,7 +595,7 @@ export function startHostGame<TController>(options: HostGameRunnerOptions<TContr
     // 胡牌裁决可能在其他座位的 claim promise 尚未全部执行 finally/onPending(false)
     // 时先进入表现/结算阶段。此时 waitingCount 只是旧请求尾声，不能阻止权威结果
     // 快照；否则点炮等竞争响应会出现“房主结算、客端永远停在旧牌桌”。
-    if (!force && !presentationPhase && (waitingCount > 0 || game.phase.value === 'thinking')) return
+    if (!force && !presentationPhase && (waitingCount > 0 || game.phase.value === 'thinking' || game.phase.value === 'dealing')) return
     // 切局/终局收尾会先清空旧手牌，再把 phase 从 settled 切走。若在这两个同步
     // 写入之间广播，客户端会收到 revealHands=true 但四家手牌全空的“结算事实”，
     // 最终排名出现前会闪现空桌；普通切局也可能在继续倒计时末尾复现同类消失。

@@ -233,10 +233,10 @@ describe('录制器：场次与局', () => {
     const { match, rounds } = recorder.snapshot()
     expect(match?.id).toBe('match-1')
     expect(rounds.map((round) => [round.roundIndex, round.roundLabel, round.honba]))
-      .toEqual([[1, '东1局', 0], [2, '东1局', 1]])
+      .toEqual([[1, '第1局', 0], [2, '第1局', 1]])
   })
 
-  it('再次进入东1局本场0 视为新场次，旧场次按未完成收尾', () => {
+  it('再次进入第1局本场0 视为新场次，旧场次按已完成收尾', () => {
     const saved = { matches: [] as Array<{ id: string; status: string }> }
     const { recorder } = harness({ saveMatch: (match) => { saved.matches.push(match) } })
     const first = makeFrame()
@@ -247,7 +247,7 @@ describe('录制器：场次与局', () => {
     recorder.hooks.roundStart(second)
     recorder.hooks.roundEnd({ draw: true }, second)
 
-    expect(saved.matches.map((match) => [match.id, match.status])).toEqual([['match-1', 'aborted']])
+    expect(saved.matches.map((match) => [match.id, match.status])).toEqual([['match-1', 'finished']])
     expect(recorder.snapshot().match?.id).toBe('match-2')
     expect(recorder.snapshot().rounds.map((round) => round.matchId)).toEqual(['match-2'])
   })
@@ -350,7 +350,20 @@ describe('录制器：收尾状态与名次', () => {
     expect(match.roundCount).toBe(4)
   })
 
-  it('中途退出（未到东4局）判定为 aborted，仍给出位次', () => {
+  it('无限局只要打完至少 1 局，finishAuto 即判定为 finished 并按末局分数排名', () => {
+    const { recorder } = harness()
+    recordRounds(recorder, [
+      { round: 1, scores: [800, 1200, 1000, 1000] },
+      { round: 2, scores: [800, 1200, 1000, 1000] },
+    ])
+    const match = recorder.finishAuto()!
+    expect(match.status).toBe('finished')
+    expect(match.myRank).toBe(4)
+    expect(match.myScore).toBe(800)
+    expect(match.summary).toContain('第2局')
+  })
+
+  it('显式调用 finish(aborted) 仍兼容保留位次与摘要', () => {
     const { recorder } = harness()
     recordRounds(recorder, [
       { round: 1, scores: [800, 1200, 1000, 1000] },
@@ -359,7 +372,7 @@ describe('录制器：收尾状态与名次', () => {
     const match = recorder.finish('aborted')!
     expect(match.status).toBe('aborted')
     expect(match.myRank).toBe(4)
-    expect(match.summary).toContain('东2局')
+    expect(match.summary).toContain('第2局')
   })
 
   it('点炮胡摘要以赢家为主语，不把赢家写成点炮者', () => {
@@ -367,7 +380,7 @@ describe('录制器：收尾状态与名次', () => {
     const frame = makeFrame({ round: 4 })
     recorder.hooks.roundStart(frame)
     recorder.hooks.roundEnd({ draw: false, winnerIndex: 0, winType: 'discard', winTile: 'east' }, frame)
-    expect(recorder.finish('finished')?.summary).toBe('东4局 玩家1胡牌（本家）')
+    expect(recorder.finish('finished')?.summary).toBe('第4局 玩家1胡牌（本家）')
   })
 
   it('传入权威 standings 时以它为准', () => {

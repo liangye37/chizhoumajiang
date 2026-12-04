@@ -26,8 +26,16 @@ import {
   type LotusTurnContext,
 } from '../variants/lotus/lotusControllers'
 import { decideRobKong as lotusDecideRobKong } from '../variants/lotus/lotusAi'
-import { canUseGreenDraw, LOTUS_RULESET, windKong as lotusWindKong, type ChiMeld } from '../variants/lotus/lotusRules'
-import { DEAD_WALL_TILES } from '../variants/lotus/lotusWall'
+import {
+  canUseGreenDraw,
+  computeJokerSubstitutes,
+  countKongMelds,
+  evaluateKongDiceEligibility,
+  LOTUS_RULESET,
+  windKong as lotusWindKong,
+  type ChiMeld,
+} from '../variants/lotus/lotusRules'
+import { DEAD_WALL_STACKS, DEAD_WALL_TILES } from '../variants/lotus/lotusWall'
 import { hasReadyDiscard, projectKongBloom } from '../variants/lotus/kongProjection'
 import { decideRobKong as coreDecideRobKong } from '../core/controllers/ai'
 import { DEFAULT_RULESET } from '../core/rules/ruleset'
@@ -407,17 +415,19 @@ export function isActionLegal(input: DecisionInput, action: CanonicalAction): bo
     return !(protectedTiles.has(hand[action.handIndex]) && hand.some((tile) => !protectedTiles.has(tile)))
   }
   if (action.kind === 'added-kong') {
+    if (input.ruleCode === 'lotus-legacy') return false
     const meld = input.melds[action.meldIndex]
     return Boolean(meld) && meld.type === 'peng' && hand.includes(meld.tile)
   }
   if (action.kind === 'concealed-kong') {
+    const jokers = input.jokerTiles ?? []
     const kongs = input.ruleCode === 'lotus-legacy'
-      ? LOTUS_RULESET.win.concealedKongs(hand, { jokers: input.jokerTiles ?? [] })
+      ? LOTUS_RULESET.win.concealedKongs(hand, { jokers })
       : DEFAULT_RULESET.win.concealedKongs(hand)
     if (!kongs.includes(action.tile)) return false
     if (input.ruleCode !== 'lotus-legacy') return true
-    const jokers = input.jokerTiles ?? []
-    const guaranteed = projectKongBloom({
+    if (jokers.includes(action.tile)) return false
+    const guaranteed = countKongMelds(input.melds) >= 1 && projectKongBloom({
       kind: 'concealed-kong', hand, exposedMelds: input.exposedMelds,
       jokers, tile: action.tile, visibleTiles: input.visibleTiles,
     }).guaranteedKongBloom
@@ -567,28 +577,44 @@ export class LotusLlmController implements LotusController {
   }
 
   async requestTurn(ctx: LotusTurnContext): Promise<LotusTurnAction> {
-    if (!ctx.skipDraw) {
-      for (const tile of LOTUS_RULESET.win.concealedKongs(ctx.hand, { jokers: ctx.jokers })) {
+    const activeRuleset = ctx.ruleset ?? LOTUS_RULESET
+    const isCongyang = activeRuleset.id === 'congyang'
+    const substitutes = ctx.wildcardTiles?.length
+      ? ctx.wildcardTiles
+      : computeJokerSubstitutes(ctx.jokers)
+
+    const kongDice = isCongyang && !ctx.skipDraw && !ctx.forbidDice
+      ? evaluateKongDiceEligibility(ctx.hand, ctx.melds, ctx.jokers, substitutes)
+      : { canRollDice: false, canStraightKong: false, autoConcealedKongTile: null, waits: [] }
+
+    // 直杠（×8 必胜）优先级最高
+    if (kongDice.canStraightKong) return { kind: 'straight-kong' }
+
+    if (!ctx.skipDraw && (!isCongyang || countKongMelds(ctx.melds) >= 1)) {
+      for (const tile of activeRuleset.win.concealedKongs(ctx.hand, { jokers: ctx.jokers })) {
+        if (ctx.jokers.includes(tile)) continue
         if (projectKongBloom({
           kind: 'concealed-kong', hand: ctx.hand, exposedMelds: ctx.exposedMelds,
           jokers: ctx.jokers, tile, visibleTiles: ctx.visibleTiles,
         }).guaranteedKongBloom) return { kind: 'concealed-kong', tile }
       }
-      if (projectKongBloom({
-        kind: 'wind-kong', hand: ctx.hand, exposedMelds: ctx.exposedMelds,
-        jokers: ctx.jokers, visibleTiles: ctx.visibleTiles,
-      }).guaranteedKongBloom) return { kind: 'wind-kong' }
     }
-    if (!ctx.skipDraw && LOTUS_RULESET.win.isWinningHand(ctx.hand, ctx.exposedMelds, {
+    if (!ctx.skipDraw && activeRuleset.win.isWinningHand(ctx.hand, ctx.exposedMelds, {
       jokers: ctx.jokers,
-      jokerSubstitutes: ctx.wildcardTiles,
+      jokerSubstitutes: substitutes,
     })) {
       return { kind: 'win' }
     }
+    // 带杠听牌且常规未胡：果断发动掷色子（×4）
+    if (kongDice.canRollDice) return { kind: 'roll-dice' }
+
+    const hasDrawableWall = ctx.remainingStacks != null
+      ? ctx.remainingStacks > DEAD_WALL_STACKS
+      : (ctx.wallCount ?? Infinity) > DEAD_WALL_TILES
     if (
-      (ctx.ruleset ?? LOTUS_RULESET).id === 'congyang'
+      isCongyang
       && canUseGreenDraw(ctx.hand, ctx.jokers)
-      && (ctx.wallCount ?? Infinity) > DEAD_WALL_TILES
+      && hasDrawableWall
     ) {
       return { kind: 'green-draw' }
     }
@@ -602,7 +628,7 @@ export class LotusLlmController implements LotusController {
       kongBloom: ctx.kongBloom,
       skipDraw: ctx.skipDraw,
       jokerTiles: ctx.jokerTiles ?? ctx.jokers,
-      wildcardTiles: ctx.wildcardTiles,
+      wildcardTiles: substitutes,
       ...metaOf(ctx),
     }, this.hooks, this.stats, this.reasoning)
     if (action === null) return this.fallback.requestTurn(ctx)
@@ -610,12 +636,12 @@ export class LotusLlmController implements LotusController {
   }
 
   async requestDiscardHu(ctx: LotusHuContext): Promise<LotusHuAction> {
-    if (ctx.canGang && projectKongBloom({
+    if (ctx.canGang && !ctx.jokers.includes(ctx.tile) && projectKongBloom({
       kind: 'discard-gang', hand: ctx.hand, exposedMelds: ctx.exposedMelds,
       jokers: ctx.jokers, tile: ctx.tile, visibleTiles: ctx.visibleTiles,
     }).guaranteedKongBloom) return { kind: 'gang' }
     // v1：点炮胡引擎短路（§3）
-    const substitutes: TileType[] = ctx.wildcardTiles?.length ? ctx.wildcardTiles : ['red']
+    const substitutes: TileType[] = ctx.wildcardTiles?.length ? ctx.wildcardTiles : computeJokerSubstitutes(ctx.jokers)
     const ordinaryJokers = (ctx.jokers.includes(ctx.tile) || substitutes.includes(ctx.tile)) ? [ctx.tile] : []
     return LOTUS_RULESET.win.isWinningHand(
       [...ctx.hand, ctx.tile],
@@ -626,15 +652,14 @@ export class LotusLlmController implements LotusController {
 
   async requestClaim(ctx: LotusClaimContext): Promise<LotusClaimAction> {
     if (!ctx.canPeng && !ctx.canGang && !ctx.chiOptions.length) return { kind: 'pass' }
-    if (ctx.canGang && projectKongBloom({
-      kind: 'discard-gang', hand: ctx.hand, exposedMelds: ctx.exposedMelds,
-      jokers: ctx.jokers, tile: ctx.tile, visibleTiles: ctx.visibleTiles,
-    }).guaranteedKongBloom) return { kind: 'gang' }
     const chiOptions = keepUsefulLotusChiOptions({
       hand: ctx.hand, exposedMelds: ctx.exposedMelds, claimedTile: ctx.tile,
       chiOptions: ctx.chiOptions, jokers: ctx.jokers,
     })
     if (!ctx.canPeng && !ctx.canGang && !chiOptions.length) return { kind: 'pass' }
+    const substitutes = ctx.wildcardTiles?.length
+      ? ctx.wildcardTiles
+      : computeJokerSubstitutes(ctx.jokers)
     const action = await decideCanonical(this.config, {
       ruleCode: 'lotus-legacy',
       decision: 'claim',
@@ -648,7 +673,7 @@ export class LotusLlmController implements LotusController {
       tile: ctx.tile,
       from: ctx.from,
       jokerTiles: ctx.jokerTiles ?? ctx.jokers,
-      wildcardTiles: ctx.wildcardTiles,
+      wildcardTiles: substitutes,
       ...metaOf(ctx),
     }, this.hooks, this.stats, this.reasoning)
     if (action === null) return this.fallback.requestClaim({ ...ctx, chiOptions })

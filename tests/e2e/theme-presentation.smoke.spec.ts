@@ -45,7 +45,7 @@ test('欢乐麻将形成大厅、HUD、加载和结算连续表现', async ({ pa
   await page.locator('.win-effect-lab').evaluate((element: HTMLElement) => { element.style.visibility = 'hidden' })
   await page.screenshot({ path: `${evidenceRoot}/happyMahjong-lobby-1366x768.png` })
 
-  await page.getByRole('button', { name: /开始东风场/ }).click()
+  await page.getByRole('button', { name: /开始对局/ }).click()
   await expect(page.locator('.table-loading')).toBeHidden({ timeout: 30_000 })
   await expect(page.locator('.game-table-hud')).toHaveAttribute('data-table-theme', 'happyMahjong')
   await expect(page.locator('.seat-left .avatar-wrap')).toHaveCSS('border-radius', '22px')
@@ -82,7 +82,7 @@ test('Phase 5 四主题形成可辨识的大厅、牌桌动作与结算表现', 
     await page.locator('.win-effect-lab').evaluate((element: HTMLElement) => { element.style.visibility = 'hidden' })
     await page.screenshot({ path: `${evidenceRoot}/${theme.name}-lobby-1366x768.png` })
 
-    await page.getByRole('button', { name: /开始东风场/ }).click()
+    await page.getByRole('button', { name: /开始对局/ }).click()
     await expect(page.locator('.table-loading')).toBeHidden({ timeout: 30_000 })
     await expect(page.locator('.game-table-hud')).toHaveAttribute('data-table-theme', theme.name)
     if (theme.name === 'llmAnime') await expect(page.locator('.anime-action-cue')).toBeVisible()
@@ -117,7 +117,7 @@ test('Phase 6 五主题覆盖吃碰杠与三类胡牌动作强度', async ({ pag
 
   for (const theme of allThemes) {
     await page.goto(`/?theme=${theme.name}&actionCueLab=chi&actionCueSeat=1&scoreFlowLab=1`, { waitUntil: 'domcontentloaded' })
-    await page.getByRole('button', { name: /开始东风场/ }).click()
+    await page.getByRole('button', { name: /开始对局/ }).click()
     await expect(page.locator('.table-loading')).toBeHidden({ timeout: 30_000 })
     await expect(page.locator('.start-cue')).toBeHidden({ timeout: 15_000 })
     const cue = page.locator(theme.name === 'llmAnime' ? '.anime-action-cue' : '.table-action-cue')
@@ -150,7 +150,7 @@ test('Phase 6 五主题覆盖自摸、点炮、抢杠胡与流局结算', async 
 
   for (const theme of allThemes) {
     await page.goto(`/?theme=${theme.name}&winEffectLab=1`, { waitUntil: 'domcontentloaded' })
-    await page.getByRole('button', { name: /开始东风场/ }).click()
+    await page.getByRole('button', { name: /开始对局/ }).click()
     await expect(page.locator('.table-loading')).toBeHidden({ timeout: 30_000 })
     await page.locator('.win-effect-lab').evaluate((element: HTMLElement) => { element.style.visibility = 'hidden' })
     await page.getByTestId('win-self-0').evaluate((element: HTMLElement) => element.click())
@@ -201,7 +201,7 @@ test('Phase 6 流局使用真实游戏状态，静音与 reduced-motion 不隐�
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.setViewportSize({ width: 1366, height: 768 })
   await page.goto('/?theme=happyMahjong&winEffectLab=1&actionCueLab=concealed-gang&actionCueSeat=1', { waitUntil: 'domcontentloaded' })
-  await page.getByRole('button', { name: /开始东风场/ }).click()
+  await page.getByRole('button', { name: /开始对局/ }).click()
   await expect(page.locator('.table-loading')).toBeHidden({ timeout: 30_000 })
 
   await page.getByRole('button', { name: '声音设置' }).click()

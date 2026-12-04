@@ -130,7 +130,7 @@ export function createLotusOpening(options: LotusOpeningOptions) {
     state.lastDiscardSound.value = null
     state.phase.value = 'dealing'
     state.dealAnimation.value = { playerIndex: -1, count: 0, serial: 0 }
-    const hasEstablishedDealer = state.round.value > 1 || typeof startOptions.dealer === 'number'
+    const hasEstablishedDealer = state.round.value > 1 || state.honba.value > 0 || typeof startOptions.dealer === 'number'
     const firstThrower = hasEstablishedDealer ? state.dealer.value : Math.floor(Math.random() * 4)
     state.diceThrowerIndex.value = firstThrower
     state.flipTile.value = null

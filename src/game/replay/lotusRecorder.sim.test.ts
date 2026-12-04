@@ -84,6 +84,10 @@ describe('玩法二（莲花麻将）回放录制', () => {
       if (game.matchFinished.value || game.phase.value === 'finished') break
       if (game.phase.value === 'settled') {
         settled.push(snapshotPlayers(game.players))
+        if (game.round.value >= 5) {
+          game.finishMatch()
+          continue
+        }
         game.nextRound()
         continue
       }
@@ -109,9 +113,9 @@ describe('玩法二（莲花麻将）回放录制', () => {
     expect(saved.rounds).toHaveLength(settled.length)
 
     const rounds = recorder.snapshot().rounds
-    expect(rounds.length).toBeGreaterThanOrEqual(4)
-    expect(rounds.map((round) => round.roundLabel)).toContain('东1局')
-    expect(rounds[rounds.length - 1].roundLabel).toBe('东4局')
+    expect(rounds.length).toBeGreaterThanOrEqual(5)
+    expect(rounds.map((round) => round.roundLabel)).toContain('第1局')
+    expect(rounds[rounds.length - 1].roundLabel).toBe('第5局')
 
     rounds.forEach((round, index) => {
       // ── 翻精信息（莲花麻将特有）──
@@ -164,7 +168,7 @@ describe('玩法二（莲花麻将）回放录制', () => {
     expect(first.table.flipStack).toBe(rounds[0].flipStack ?? undefined)
   }, 180_000)
 
-  it('中途退出：保留已打完的局并标未完成', async () => {
+  it('无限局打完 1 局直接退出：保留已打完的局并按已完成记录位次', async () => {
     stubWindow()
     const { recorder } = createHarness()
     const game = useLotusGame({
@@ -184,7 +188,7 @@ describe('玩法二（莲花麻将）回放录制', () => {
     await startPromise
 
     const match = recorder.finishAuto()!
-    expect(match.status).toBe('aborted')
+    expect(match.status).toBe('finished')
     expect(match.roundCount).toBe(1)
     expect(match.myRank).toBeGreaterThanOrEqual(1)
     const [round] = recorder.snapshot().rounds

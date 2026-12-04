@@ -19,8 +19,10 @@ export interface PlayerSelectorOptions {
   getRuleset?: () => RuleSet | undefined
   /** 动态癞子（精）getter；莲花麻将传入，经典省略。 */
   getJokers?: () => readonly TileType[]
-  /** 可替代精牌的实体牌 getter（白板）。 */
+  /** 可替代精牌的实体牌 getter（红中）。 */
   getWildcards?: () => readonly TileType[]
+  /** 牌桌公开的翻钻指示牌 getter。 */
+  getFlipTile?: () => TileType | null
 }
 
 export function createPlayerSelectors(options: PlayerSelectorOptions) {
@@ -40,5 +42,11 @@ export function createPlayerSelectors(options: PlayerSelectorOptions) {
     concealedKongs: (hand) => ruleset().win.concealedKongs(hand, { jokers: jokers() }),
     waitingTiles: (hand, meldCount) => ruleset().win.waitingTiles(hand, meldCount, { jokers: jokers(), jokerSubstitutes: wildcards() }),
     matchingCount,
+    extraVisibleTiles: options.getFlipTile
+      ? () => {
+          const tile = options.getFlipTile!()
+          return tile ? [tile] : []
+        }
+      : undefined,
   })
 }

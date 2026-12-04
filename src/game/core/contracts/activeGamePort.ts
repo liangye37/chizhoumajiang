@@ -95,6 +95,7 @@ export function createActiveGamePort(
     userGang: action('userGang'),
     userHu: action('userHu'),
     nextRound: action('nextRound'),
+    finishMatch: action('finishMatch'),
     returnToLobby: action('returnToLobby'),
     tileName: action('tileName'),
   }

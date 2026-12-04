@@ -295,7 +295,7 @@ const {
   round, dealer, user, isUserTurn, userCanHu,
   matchName, matchFinished, honba, roundLabel, standings,
   userKongs, capabilities, userCurrentWaits, userTingOptions, userDiscardWaits, dealAnimation, openingStage, diceValues, diceThrowerIndex, startGame, selectTile, clearUserSelection, userDiscard, userPass, userPeng, userGangFromDiscard,
-  userGang, userHu, nextRound, returnToLobby,
+  userGang, userHu, nextRound, finishMatch, returnToLobby,
 } = game
 
 // 翻钻专属：指示牌 / 钻牌（癞子）集合 / 3D 牌山断点（仅本地对局有意义）。
@@ -324,8 +324,12 @@ const lotusSecondDice = computed<[number, number] | undefined>(() => lotusGame.s
 
 const debugKong = (_mode: 'concealed' | 'added' | 'both') => {}
 const debugFourRed = () => {}
-const debugPreviewWin = (_winnerIndex = 0, _options: { robbedKong?: boolean } = {}) => {}
-const debugPreviewDraw = () => {}
+const debugPreviewWin = (winnerIndex = 0, options: { robbedKong?: boolean } = {}) => {
+  lotusGame.debugPreviewWin(winnerIndex, options)
+}
+const debugPreviewDraw = () => {
+  lotusGame.debugPreviewDraw()
+}
 
 // ── 局域网联机状态 ──────────────────
 const {
@@ -442,9 +446,10 @@ watch(showLobby, (value) => {
   else llmOpen.value = false
 }, { immediate: true })
 
-// 回放落库时机：场末按引擎最终 standings 记录名次；中途回大厅按已打完的局收尾（标「未完成」）。
+// 回放落库时机：场末按引擎最终 standings 记录名次；退出大厅按已打完的局收尾。
 watch(matchFinished, (finished) => {
   if (!finished) return
+  resultVisible.value = true
   replay.finishAuto(standings.value.map((entry) => ({
     seat: entry.playerIndex,
     name: entry.name,
@@ -726,6 +731,7 @@ function changeTableTheme(theme: TableThemeName) {
         :result="result"
         :match-finished="matchFinished"
         :last-round="lastRound"
+        :can-finish-match="gameMode === 'local' || isHost"
         :dealer="dealer"
         :waiting-next-round="waitingNextRound"
         :game-mode="gameMode"
@@ -739,6 +745,7 @@ function changeTableTheme(theme: TableThemeName) {
         :ting-hint-enabled="tingHintEnabled"
         :theme-name="tableThemeName"
         @next-round="nextRound"
+        @finish-match="finishMatch"
         @return-to-lobby="returnToLobby"
       />
       <ReplayListView

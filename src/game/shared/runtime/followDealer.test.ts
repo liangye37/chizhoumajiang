@@ -84,6 +84,18 @@ describe('跟庄（followDealer）', () => {
     expect(onTrigger).not.toHaveBeenCalled()
   })
 
+  it('庄家首弃前先发生暗杠（interrupt）→ 之后首弃不再启动跟庄窗口', () => {
+    const { players, onTrigger, tracker } = harness()
+    tracker.interrupt() // 庄家起手 14 张先开暗杠
+    tracker.onDiscard(0, 'north')
+    tracker.onDiscard(1, 'north')
+    tracker.onDiscard(2, 'north')
+    tracker.onDiscard(3, 'north')
+
+    expect(onTrigger).not.toHaveBeenCalled()
+    expect(players.map((p) => p.score)).toEqual([1000, 1000, 1000, 1000])
+  })
+
   it('第一个出牌者不是庄家时不启动窗口', () => {
     const { onTrigger, tracker } = harness()
     tracker.onDiscard(1, 'north') // 非庄家先出，不启动
