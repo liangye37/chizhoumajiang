@@ -1,7 +1,16 @@
 import { TABLE_THEME_PREFERENCE_STORAGE_KEY } from '../components/table/three/tableThemePreference'
 import { isTableThemeName, type TableThemeName } from '../theme/themeIdentity'
 
-export type GameAssetGroup = 'core' | 'lobbyHero' | 'llmShared' | 'llmTable' | 'llmAnime'
+export type GameAssetGroup =
+  | 'core'
+  | 'lobbyHero'
+  | 'llmAvatar'
+  | 'llmTable'
+  | 'llmAnimeBase'
+  | 'llmAnimeChar'
+  // 兼容旧清单分组名
+  | 'llmShared'
+  | 'llmAnime'
 
 export interface GameAsset {
   path: string
@@ -9,6 +18,7 @@ export interface GameAsset {
   revision: string
   group?: GameAssetGroup
   theme?: string
+  character?: string
 }
 
 export interface AssetProgress {
@@ -19,7 +29,8 @@ export interface AssetProgress {
 
 export type AssetDemand =
   | { kind: 'core' }
-  | { kind: 'theme'; name: TableThemeName }
+  | { kind: 'theme'; name: TableThemeName; characters?: readonly string[] }
+  | { kind: 'animeCharacters'; characters: readonly string[] }
   | { kind: 'llmAI' }
 
 export interface GameAssetLoader {
@@ -32,6 +43,8 @@ interface StorageReader {
 }
 
 const LLM_SETTINGS_STORAGE_KEY = 'llm.providers'
+const ANIME_CHARACTER_STORAGE_KEY = 'llm-anime.character.v1'
+const DEFAULT_ANIME_CHARACTER = 'deepseek'
 const revisionHeader = 'x-game-asset-revision'
 
 function assetBase(): URL {
@@ -51,6 +64,17 @@ function isLlmEnabledInStorage(storage?: StorageReader | null): boolean {
   } catch {
     return false
   }
+}
+
+function readStartupAnimeCharacters(storage?: StorageReader | null): string[] {
+  const chars = new Set<string>([DEFAULT_ANIME_CHARACTER])
+  if (storage) {
+    try {
+      const saved = storage.getItem(ANIME_CHARACTER_STORAGE_KEY)?.trim()
+      if (saved && /^[a-z0-9_-]+$/i.test(saved)) chars.add(saved)
+    } catch { /* 存储不可用时仅拉取默认角色 */ }
+  }
+  return [...chars]
 }
 
 /** 仅按 URL / 本地主题偏好 / LLM 开关推导首屏必选资源需求，不引入完整业务模块。 */
@@ -79,6 +103,12 @@ export function resolveInitialStartupDemands(
     initialTheme = 'llm'
   }
 
+  if (initialTheme === 'llmAnime') {
+    return [
+      { kind: 'core' },
+      { kind: 'theme', name: 'llmAnime', characters: readStartupAnimeCharacters(storage) },
+    ]
+  }
   return [{ kind: 'core' }, { kind: 'theme', name: initialTheme }]
 }
 
@@ -88,24 +118,42 @@ export function resolveDemandedAssets(
   demands: readonly AssetDemand[],
 ): GameAsset[] {
   let needCore = false
-  let needLlmShared = false
+  let needAllLlmAvatars = false
   let needLlmTable = false
-  let needLlmAnime = false
+  let needLlmAnimeBase = false
+  let needAllAnimeChars = false
+  const avatarCharacters = new Set<string>()
+  const animeCharacters = new Set<string>()
   const heroThemes = new Set<string>()
 
   for (const demand of demands) {
     if (demand.kind === 'core') {
       needCore = true
     } else if (demand.kind === 'llmAI') {
-      needLlmShared = true
+      needAllLlmAvatars = true
+    } else if (demand.kind === 'animeCharacters') {
+      for (const id of demand.characters) {
+        animeCharacters.add(id)
+        avatarCharacters.add(id)
+      }
+      avatarCharacters.add(DEFAULT_ANIME_CHARACTER)
     } else if (demand.kind === 'theme') {
       heroThemes.add(demand.name)
       if (demand.name === 'llm') {
-        needLlmShared = true
         needLlmTable = true
+        avatarCharacters.add(DEFAULT_ANIME_CHARACTER)
       } else if (demand.name === 'llmAnime') {
-        needLlmShared = true
-        needLlmAnime = true
+        needLlmAnimeBase = true
+        if (demand.characters && demand.characters.length > 0) {
+          for (const id of demand.characters) {
+            animeCharacters.add(id)
+            avatarCharacters.add(id)
+          }
+          avatarCharacters.add(DEFAULT_ANIME_CHARACTER)
+        } else {
+          needAllAnimeChars = true
+          needAllLlmAvatars = true
+        }
       }
     }
   }
@@ -118,9 +166,13 @@ export function resolveDemandedAssets(
     const matched =
       (group === 'core' && needCore)
       || (group === 'lobbyHero' && Boolean(asset.theme && heroThemes.has(asset.theme)))
-      || (group === 'llmShared' && needLlmShared)
       || (group === 'llmTable' && needLlmTable)
-      || (group === 'llmAnime' && needLlmAnime)
+      || (group === 'llmAnimeBase' && needLlmAnimeBase)
+      || (group === 'llmAnimeChar' && (needAllAnimeChars || Boolean(asset.character && animeCharacters.has(asset.character))))
+      || (group === 'llmAvatar' && (needAllLlmAvatars || Boolean(asset.character && avatarCharacters.has(asset.character))))
+      // 兼容旧清单分组名
+      || (group === 'llmShared' && (needAllLlmAvatars || avatarCharacters.size > 0))
+      || (group === 'llmAnime' && (needLlmAnimeBase || needAllAnimeChars))
     if (matched) {
       seen.add(asset.path)
       selected.push(asset)

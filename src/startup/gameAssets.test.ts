@@ -6,6 +6,7 @@ import {
   type GameAsset,
 } from './gameAssets'
 import { TABLE_THEME_PREFERENCE_STORAGE_KEY } from '../components/table/three/tableThemePreference'
+import { ANIME_CHARACTER_STORAGE_KEY } from '../game/llm/animeCharacterPreference'
 
 const SAMPLE_MANIFEST: GameAsset[] = [
   { path: 'assets/mountGame.js', size: 100, revision: 'rev-js', group: 'core' },
@@ -13,9 +14,14 @@ const SAMPLE_MANIFEST: GameAsset[] = [
   { path: 'themes/previews/v1/jade.svg', size: 10, revision: 'rev-svg', group: 'core' },
   { path: 'themes/lobby/v1/jade.png', size: 50, revision: 'rev-hero-jade', group: 'lobbyHero', theme: 'jade' },
   { path: 'themes/lobby/v1/rosewood.png', size: 60, revision: 'rev-hero-rose', group: 'lobbyHero', theme: 'rosewood' },
-  { path: 'img/llm/deepseek/llm-avatar-wenjian.webp', size: 80, revision: 'rev-llm-avatar', group: 'llmShared' },
+  { path: 'img/llm/deepseek/llm-avatar-wenjian.webp', size: 20, revision: 'rev-ds-avatar', group: 'llmAvatar', character: 'deepseek' },
+  { path: 'img/llm/kimi/llm-avatar-wenjian.webp', size: 20, revision: 'rev-kimi-avatar', group: 'llmAvatar', character: 'kimi' },
+  { path: 'img/llm/qwen/llm-avatar-wenjian.webp', size: 20, revision: 'rev-qwen-avatar', group: 'llmAvatar', character: 'qwen' },
   { path: 'img/llm-table.webp', size: 90, revision: 'rev-llm-table', group: 'llmTable' },
-  { path: 'themes/llm-anime/v1/characters/deepseek/actions/win.webp', size: 300, revision: 'rev-anime-win', group: 'llmAnime' },
+  { path: 'themes/llm-anime/v1/table-felt.webp', size: 120, revision: 'rev-anime-felt', group: 'llmAnimeBase' },
+  { path: 'themes/llm-anime/v1/characters/deepseek/actions/win.webp', size: 80, revision: 'rev-ds-win', group: 'llmAnimeChar', character: 'deepseek' },
+  { path: 'themes/llm-anime/v1/characters/kimi/actions/win.webp', size: 80, revision: 'rev-kimi-win', group: 'llmAnimeChar', character: 'kimi' },
+  { path: 'themes/llm-anime/v1/characters/qwen/actions/win.webp', size: 80, revision: 'rev-qwen-win', group: 'llmAnimeChar', character: 'qwen' },
 ]
 
 function makeStorage(entries: Record<string, string>) {
@@ -35,12 +41,13 @@ describe('resolveInitialStartupDemands', () => {
     ])
   })
 
-  it('优先使用 URL 主题参数，其次读取本地偏好，最后按 LLM 开关自动启用 llm 主题', () => {
+  it('llmAnime 启动仅需求当前本家角色与默认角色，不拉全量 12 角色', () => {
     expect(resolveInitialStartupDemands('?theme=llmAnime', makeStorage({
       [TABLE_THEME_PREFERENCE_STORAGE_KEY]: 'rosewood',
+      [ANIME_CHARACTER_STORAGE_KEY]: 'kimi',
     }))).toEqual([
       { kind: 'core' },
-      { kind: 'theme', name: 'llmAnime' },
+      { kind: 'theme', name: 'llmAnime', characters: ['deepseek', 'kimi'] },
     ])
 
     expect(resolveInitialStartupDemands('', makeStorage({
@@ -61,7 +68,7 @@ describe('resolveInitialStartupDemands', () => {
 })
 
 describe('resolveDemandedAssets', () => {
-  it('jade 启动严格排除 llmAnime / llmShared / llmTable 与其他主题首图', () => {
+  it('jade 启动严格排除 llmAnime / llmAvatar / llmTable 与其他主题首图', () => {
     const selected = resolveDemandedAssets(SAMPLE_MANIFEST, [{ kind: 'core' }, { kind: 'theme', name: 'jade' }])
     expect(selected.map(a => a.path)).toEqual([
       'assets/mountGame.js',
@@ -71,18 +78,27 @@ describe('resolveDemandedAssets', () => {
     ])
   })
 
-  it('llmAnime 按需需求只拉取 llmShared + llmAnime，不拉取 llmTable', () => {
-    const selected = resolveDemandedAssets(SAMPLE_MANIFEST, [{ kind: 'theme', name: 'llmAnime' }])
+  it('llmAnime 按角色需求只拉取基础桌布 + 指定角色立绘/头像，排除其余角色与 llmTable', () => {
+    const selected = resolveDemandedAssets(SAMPLE_MANIFEST, [
+      { kind: 'theme', name: 'llmAnime', characters: ['deepseek', 'kimi'] },
+    ])
     expect(selected.map(a => a.path)).toEqual([
       'img/llm/deepseek/llm-avatar-wenjian.webp',
+      'img/llm/kimi/llm-avatar-wenjian.webp',
+      'themes/llm-anime/v1/table-felt.webp',
       'themes/llm-anime/v1/characters/deepseek/actions/win.webp',
+      'themes/llm-anime/v1/characters/kimi/actions/win.webp',
     ])
   })
 
-  it('llmAI 按需需求只拉取 llmShared 头像包', () => {
-    const selected = resolveDemandedAssets(SAMPLE_MANIFEST, [{ kind: 'llmAI' }])
+  it('animeCharacters 按需需求仅拉取目标角色立绘与头像', () => {
+    const selected = resolveDemandedAssets(SAMPLE_MANIFEST, [
+      { kind: 'animeCharacters', characters: ['qwen'] },
+    ])
     expect(selected.map(a => a.path)).toEqual([
       'img/llm/deepseek/llm-avatar-wenjian.webp',
+      'img/llm/qwen/llm-avatar-wenjian.webp',
+      'themes/llm-anime/v1/characters/qwen/actions/win.webp',
     ])
   })
 })
@@ -100,13 +116,13 @@ describe('createGameAssetLoader', () => {
     const revB = await sha256(payloadB)
     const manifest: GameAsset[] = [
       { path: 'audio/a.ogg', size: payloadA.byteLength, revision: revA, group: 'core' },
-      { path: 'themes/llm-anime/v1/b.webp', size: payloadB.byteLength, revision: revB, group: 'llmAnime' },
+      { path: 'themes/llm-anime/v1/table-felt.webp', size: payloadB.byteLength, revision: revB, group: 'llmAnimeBase' },
     ]
 
     const storedEntries = new Map<string, Request>([
       [
-        new URL('themes/llm-anime/v1/b.webp', base).href,
-        new Request(new URL('themes/llm-anime/v1/b.webp', base).href, {
+        new URL('themes/llm-anime/v1/table-felt.webp', base).href,
+        new Request(new URL('themes/llm-anime/v1/table-felt.webp', base).href, {
           headers: { 'x-game-asset-revision': revB },
         }),
       ],
@@ -136,15 +152,12 @@ describe('createGameAssetLoader', () => {
       registerSw: async () => ({ active: { postMessage } } as unknown as ServiceWorkerRegistration),
     })
 
-    // 仅拉取 core：只下 audio/a.ogg，不请求 llmAnime
     await loader.ensureAssets([{ kind: 'core' }])
     expect(fetchedUrls).toEqual([new URL('audio/a.ogg', base).href])
 
-    // 再次请求 llmAnime：因缓存命中 revB，不触发网络
-    await loader.ensureAssets([{ kind: 'theme', name: 'llmAnime' }])
+    await loader.ensureAssets([{ kind: 'theme', name: 'llmAnime', characters: ['deepseek'] }])
     expect(fetchedUrls).toHaveLength(1)
 
-    // pruneObsolete 只清理不在全量清单里的旧 chunk，不能误删已缓存的 llmAnime
     await loader.pruneObsolete()
     expect(postMessage).toHaveBeenCalledWith({
       type: 'prune-game-assets',

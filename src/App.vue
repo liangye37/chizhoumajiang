@@ -188,7 +188,10 @@ async function activateTableTheme(
     return
   }
   try {
-    await ensureGameAssetDemands([{ kind: 'theme', name: theme }], (progress) => {
+    const demand = theme === 'llmAnime'
+      ? { kind: 'theme' as const, name: theme, characters: [...new Set([animeCharacterId.value, 'deepseek'])] }
+      : { kind: 'theme' as const, name: theme }
+    await ensureGameAssetDemands([demand], (progress) => {
       if (token !== themeRequestToken) return
       if (progress.totalBytes > 0 && !progress.complete) {
         const pct = Math.min(99, Math.floor((progress.readyBytes / progress.totalBytes) * 100))
@@ -388,8 +391,11 @@ watch([gameMode, roomId], ([mode, currentRoomId]) => {
     themeLoadingText.value = ''
   }
 })
-// 联机房间内本家角色变化 → 同步到大厅座位（房主广播 / 客户端发送 lobby_character）。
+// 联机房间内本家角色变化 → 同步到大厅座位（房主广播 / 客户端发送 lobby_character），并按需预热该角色立绘。
 watch(animeCharacterId, (value) => {
+  if (tableThemeName.value === 'llmAnime') {
+    void ensureGameAssetDemands([{ kind: 'animeCharacters', characters: [value] }]).catch(() => {})
+  }
   if (gameMode.value !== 'remote' || !roomId.value) return
   void Promise.resolve(remoteActions.updateCharacter(value)).catch(() => {})
 })

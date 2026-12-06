@@ -5,8 +5,11 @@ import { join, relative } from 'node:path'
 const gameDirectories = ['audio', 'avatars', 'effects', 'images', 'img', 'themes', 'tiles']
 
 function classifyAsset(path) {
-  if (path.startsWith('themes/llm-anime/')) return { group: 'llmAnime' }
-  if (path.startsWith('img/llm/')) return { group: 'llmShared' }
+  const animeChar = /^themes\/llm-anime\/[^/]+\/characters\/([^/]+)\//i.exec(path)
+  if (animeChar) return { group: 'llmAnimeChar', character: animeChar[1] }
+  if (path.startsWith('themes/llm-anime/')) return { group: 'llmAnimeBase' }
+  const llmAvatar = /^img\/llm\/([^/]+)\//i.exec(path)
+  if (llmAvatar) return { group: 'llmAvatar', character: llmAvatar[1] }
   if (path === 'img/llm-table.webp') return { group: 'llmTable' }
   const lobbyHero = /^themes\/lobby\/v1\/([^/]+)\.(?:png|webp|jpe?g)$/i.exec(path)
   if (lobbyHero) return { group: 'lobbyHero', theme: lobbyHero[1] }
