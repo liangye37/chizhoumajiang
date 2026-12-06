@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
-import { gameAssetManifest } from './scripts/gameAssetManifest.mjs'
+import { gameAssetManifest } from './scripts/vite/gameAssetManifest.mjs'
 
 declare const process: { env: Record<string, string | undefined> }
 const apiTarget = process.env.VITE_API_TARGET ?? 'http://127.0.0.1:8000'

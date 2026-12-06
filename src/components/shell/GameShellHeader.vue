@@ -19,6 +19,7 @@ interface Props {
   baseScore?: number
   roomId: string
   signalQuality: number
+  rttMs?: number | null
   signalWarningThreshold?: number
   themeName: TableThemeName
   /** 联机房间内锁定主题切换（非房主 / 开局后）。 */
@@ -29,6 +30,7 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  rttMs: null,
   signalWarningThreshold: 0,
   baseScore: BASE_SCORE,
   themeLocked: false,
@@ -52,6 +54,12 @@ const hasAudibleAudio = computed(() => soundOn.value && (bgmOn.value || effectsO
 const signalText = computed(() => (
   { 0: '网络不稳定', 1: '网络波动', 2: '网络良好', 3: '网络流畅' }[props.signalQuality] ?? ''
 ))
+const signalTooltip = computed(() => {
+  const latency = props.rttMs != null ? `（${props.rttMs}ms）` : ''
+  return props.signalQuality <= props.signalWarningThreshold
+    ? `${signalText.value}${latency}，可能被 AI 托管`
+    : `${signalText.value}${latency}`
+})
 const themeOptions = TABLE_THEME_OPTIONS.map((option) => ({
   ...option,
   previewUrl: THEME_PRESENTATIONS[option.value].identity.previewUrl,
@@ -116,13 +124,14 @@ onBeforeUnmount(() => {
         <span v-if="gameMode === 'remote' && roomId" class="badge-room"><span class="badge-room-label">房间 </span>{{ roomId }}</span>
         <span>底分{{ baseScore }}</span>
         <span v-if="honba" class="badge-honba">{{ honba }}本场</span>
-        <span v-if="gameMode === 'remote'" class="table-signal">
+        <span v-if="gameMode === 'remote'" class="table-signal" :data-signal-level="signalQuality">
           <img
             class="signal-icon"
             :src="`${imageBase}signal-${signalQuality}.png`"
             :alt="signalText"
-            :title="signalQuality <= signalWarningThreshold ? `${signalText}，可能被 AI 托管` : signalText"
+            :title="signalTooltip"
           />
+          <span v-if="rttMs != null" class="signal-rtt" :title="signalTooltip">{{ rttMs }}ms</span>
           <span v-if="signalQuality <= signalWarningThreshold" class="signal-warn">{{ signalText }}</span>
         </span>
       </div>

@@ -39,6 +39,8 @@ interface Props {
   copied: boolean
   leaving: boolean
   closing: boolean
+  signalQuality?: number
+  rttMs?: number | null
 }
 
 const props = defineProps<Props>()
@@ -172,7 +174,17 @@ function selectCharacter(value: CharacterId) {
   emit('update:animeCharacterId', value)
 }
 
+const joinCodeReady = computed(() => /^\d{4}$/.test(props.joinCode.trim()))
+
+function onJoinCodeInput(event: Event) {
+  const input = event.target as HTMLInputElement
+  const cleaned = input.value.replace(/\D/g, '').slice(0, 4)
+  if (input.value !== cleaned) input.value = cleaned
+  emit('update:joinCode', cleaned)
+}
+
 function confirmJoin() {
+  if (!joinCodeReady.value || props.sessionStatus === 'joining') return
   dialog.value = null
   emit('joinRoom')
 }
@@ -263,6 +275,8 @@ function viewRules() {
               :copied="copied"
               :leaving="leaving"
               :closing="closing"
+              :signal-quality="signalQuality"
+              :rtt-ms="rttMs"
               :rule-name="ruleOption.name"
               :lan-address="lanAddress"
               :table-theme-name="tableThemeName"
@@ -295,17 +309,21 @@ function viewRules() {
           <span>房间码</span>
           <input
             :value="joinCode"
-            maxlength="6"
+            type="text"
+            inputmode="numeric"
+            pattern="[0-9]*"
+            autocomplete="one-time-code"
+            maxlength="4"
             autofocus
-            placeholder="输入 6 位房间码"
-            @input="$emit('update:joinCode', ($event.target as HTMLInputElement).value.toUpperCase())"
-            @keyup.enter="joinCode.trim() && confirmJoin()"
+            placeholder="输入 4 位数字房间码"
+            @input="onJoinCodeInput"
+            @keyup.enter="confirmJoin"
           />
         </label>
-        <p class="dialog-hint">输入房主屏幕上的 6 位房间码即可加入同桌。</p>
+        <p class="dialog-hint">输入房主屏幕上的 4 位数字房间码即可加入同桌。</p>
         <div class="dialog-actions">
           <button class="secondary" type="button" data-action-role="light" @click="dialog = null">取消</button>
-          <button class="primary" type="button" data-action-role="primary" :disabled="!joinCode.trim() || sessionStatus === 'joining'" @click="confirmJoin">确认加入</button>
+          <button class="primary" type="button" data-action-role="primary" :disabled="!joinCodeReady || sessionStatus === 'joining'" @click="confirmJoin">确认加入</button>
         </div>
       </template>
 

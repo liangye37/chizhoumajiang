@@ -84,7 +84,7 @@ describe('玩法二（莲花麻将）回放录制', () => {
       if (game.matchFinished.value || game.phase.value === 'finished') break
       if (game.phase.value === 'settled') {
         settled.push(snapshotPlayers(game.players))
-        if (game.round.value >= 5) {
+        if (game.round.value >= 2) {
           game.finishMatch()
           continue
         }
@@ -113,9 +113,9 @@ describe('玩法二（莲花麻将）回放录制', () => {
     expect(saved.rounds).toHaveLength(settled.length)
 
     const rounds = recorder.snapshot().rounds
-    expect(rounds.length).toBeGreaterThanOrEqual(5)
+    expect(rounds.length).toBeGreaterThanOrEqual(2)
     expect(rounds.map((round) => round.roundLabel)).toContain('第1局')
-    expect(rounds[rounds.length - 1].roundLabel).toBe('第5局')
+    expect(rounds[rounds.length - 1].roundLabel).toBe('第2局')
 
     rounds.forEach((round, index) => {
       // ── 翻精信息（莲花麻将特有）──

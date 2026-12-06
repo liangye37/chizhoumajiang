@@ -62,7 +62,7 @@ test('an unavailable active portrait does not hold the single-player table open 
   await page.addInitScript(() => localStorage.setItem('llm-anime.character.v1', 'kimi'))
   let releaseImage!: () => void
   const imageGate = new Promise<void>(resolve => { releaseImage = resolve })
-  await page.route('**/characters/kimi/actions/call.jpg', async route => {
+  await page.route('**/characters/kimi/actions/call.webp', async route => {
     if (route.request().headers()['x-game-preload']) return route.continue()
     await imageGate
     await route.continue().catch(() => {})

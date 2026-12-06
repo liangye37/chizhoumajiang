@@ -333,7 +333,7 @@ describe('录制器：收尾状态与名次', () => {
     })
   }
 
-  it('打满东风场（到东4局）判定为 finished，缺 standings 时按末局分数排名', () => {
+  it('结束无限局且未提供排名时，按末局分数排名', () => {
     const { recorder } = harness()
     recordRounds(recorder, [
       { round: 1, scores: [1000, 1000, 1000, 1000] },

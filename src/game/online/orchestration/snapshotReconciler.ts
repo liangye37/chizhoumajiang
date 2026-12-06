@@ -238,7 +238,7 @@ export function createSnapshotReconciler({
       state.matchFinished.value = true
       state.phase.value = 'finished'
       // 匹配结束走快照分支（房主不发 match_finished 消息），必须清掉「已确认，
-      // 等待其他玩家」标记，否则东四局/南四局打完会永远卡在等待确认提示上。
+      // 等待其他玩家」标记，否则房主结束本场时会永远卡在等待确认提示上。
       state.waitingNextRound.value = false
       state.result.value = null
       state.winEffect.value = null
@@ -358,7 +358,7 @@ export function createSnapshotReconciler({
     if (opening.isRunning()) {
       // 「未来轮次」必须与开局动画的目标手比较，而不是与滞后的 state.round 比较：
       // 动画 gate 等待期间 state.round 仍是上一手，同手 opening 快照会被误判成
-      // 未来轮 → 取消刚启动的开局动画并 applyNow 直接落地（自动确认路径的东2局无动画）。
+      // 未来轮 → 取消刚启动的开局动画并 applyNow 直接落地（自动确认路径的第2局无动画）。
       const targetHand = opening.getTargetHand?.()
       const isFutureHand = targetHand
         ? snapshot.round > targetHand.round
@@ -387,7 +387,7 @@ export function createSnapshotReconciler({
       // round_start 已启动开局动画（gate 正在等快照）时，即使仍处于结算表现层
       // （动画 run() 尚未把 phase 切到 dealing），同局 opening 快照也必须喂给
       // 动画 gate——否则 round_start 先到、快照后到时，动画 gate 永远等不到
-      // 快照，15 秒超时后静默跳过整个开局动画（自动确认路径的东2局无动画）。
+      // 快照，15 秒超时后静默跳过整个开局动画（自动确认路径的第2局无动画）。
       if ((opening.isRunning() || opening.isWaitingForSnapshot?.()) && snapshot.phase === 'opening') {
         opening.captureSnapshot(snapshot)
         pendingSnapshot = snapshot

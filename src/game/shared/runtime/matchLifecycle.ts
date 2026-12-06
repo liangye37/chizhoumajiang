@@ -8,7 +8,6 @@ interface MatchLifecycleState {
   round: RefLike<number>
   dealer: RefLike<number>
   honba: RefLike<number>
-  matchType: RefLike<MatchType>
   phase: RefLike<GamePhase>
   winEffect: RefLike<WinEffect | null>
   winPresentation: RefLike<WinPresentation | null>
@@ -27,28 +26,22 @@ export function createMatchLifecycle(options: MatchLifecycleOptions) {
   const { state } = options
 
   function nextRound(startOptions?: GameStartOptions) {
-    if (!state.result.value || state.matchFinished.value) return
+    if (state.phase.value !== 'settled' || !state.result.value || state.matchFinished.value) return
     const next = advanceMatchState({
       round: state.round.value,
       dealer: state.dealer.value,
       honba: state.honba.value,
-      matchType: state.matchType.value,
       result: state.result.value,
       playerCount: state.players.length,
     })
     state.round.value = next.round
     state.dealer.value = next.dealer
     state.honba.value = next.honba
-    if (next.finished) {
-      state.matchFinished.value = true
-      state.phase.value = 'finished'
-      return
-    }
     options.startGame(undefined, startOptions)
   }
 
   function finishMatch() {
-    if (state.matchFinished.value || state.phase.value === 'lobby') return
+    if (state.phase.value !== 'settled' || !state.result.value || state.matchFinished.value) return
     options.clearTimers()
     state.matchFinished.value = true
     state.phase.value = 'finished'

@@ -119,7 +119,7 @@ test('逐阶段记录骰子、翻精、牌山与发牌动画', async ({ browser 
 
     await enterRemoteLobby(client, '视觉客人', APP_AUTO)
     await client.getByRole('button', { name: '加入房间' }).click()
-    await client.getByPlaceholder('输入 6 位房间码').fill(roomCode)
+    await client.getByPlaceholder('输入 4 位数字房间码').fill(roomCode)
     await client.getByRole('button', { name: '确认加入' }).click()
     await acceptDisclaimerIfShown(client)
     for (const page of pages) {

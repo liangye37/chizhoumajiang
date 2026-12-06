@@ -627,7 +627,7 @@ export function useVibeRemoteGame({
         if (participants.get(currentRoom.peerId) !== mySeat.value) return
         // 已收到可信房主的新一轮承诺洗牌，说明“继续”之后仍在正常推进。
         // 一轮承诺最多 15s，房主还可能用新 roundId 重试；不能让固定 20s
-        // 的结算看门狗在有效洗牌中途主动断开连接，反过来制造东2局卡死。
+        // 的结算看门狗在有效洗牌中途主动断开连接，反过来制造第2局卡死。
         noteNextRoundShuffleProgress()
         consumedRoundShuffleIds.add(message.roundId)
         void createShufflePromise(currentRoom, message.roundId, participants, message.seatCount, undefined, currentEpoch)
@@ -820,20 +820,14 @@ export function useVibeRemoteGame({
           continueReadySeats.clear()
           const currentGame = hostGame.value?.game
           const result = currentGame?.result.value
-          if (!currentGame || !result || currentGame.matchFinished.value) return
+          if (!currentGame || currentGame.phase.value !== 'settled' || !result || currentGame.matchFinished.value) return
           const next = advanceMatchState({
             round: currentGame.round.value,
             dealer: currentGame.dealer.value,
             honba: currentGame.honba.value,
-            matchType: currentGame.matchType.value,
             result,
             playerCount: currentGame.players.length,
           })
-          // 最后一局无需再洗牌，沿用原有结算推进逻辑直接进入 finished。
-          if (next.finished) {
-            currentGame.nextRound()
-            return
-          }
           // 一轮续局最多逐个剔除 3 个远端座位（seat 1-3）。每次只处理本轮
           // 承诺超时明确报告的座位，避免一个玩家掉线后把整个续局永久暂停。
           const MAX_SHUFFLE_RECOVERY_ATTEMPTS = 3
@@ -1047,6 +1041,8 @@ export function useVibeRemoteGame({
   })
   const wsStatus = transport.status
   const signalQuality = transport.signalQuality
+  const rttMs = transport.rttMs
+  const reconnectedNotice = transport.reconnectedNotice
   const tableInteractionReady = computed(() => Boolean(tableInteractionScope()))
 
   function tableInteractionScope() {
@@ -1485,7 +1481,7 @@ export function useVibeRemoteGame({
     finishMatchAction = defaultFinishMatchAction
     lifecycleReturnToLobby()
     // “返回大厅”是回到当前房间大厅，不是离开房间。保留同一个 Room、transport
-    // 和保存会话，房主可直接再次开始东风场。Room.onMessage 无退订能力；若这里
+    // 和保存会话，房主可直接再次开始对局。Room.onMessage 无退订能力；若这里
     // close 后在同一 Room reopen，会重复注册监听器，第二场每条消息会被处理多次。
     // 真正离开/关闭房间仍由 leaveRoom/closeRoom 统一关闭 transport 并清会话。
   }
@@ -2380,7 +2376,7 @@ export function useVibeRemoteGame({
     resetRejoinRetry,
     rejoining,
     secondDice, flipTile, jokerTiles, wildcardTiles, flipStack, flipBottomTaken, wallSlots, openingStack, wallBreakIndex,
-    signalQuality, autoPlay, toggleAutoPlay,
+    signalQuality, rttMs, reconnectedNotice, autoPlay, toggleAutoPlay,
     tableInteractionReady, sendTableInteraction: tableInteractionChannel.send,
     remoteActions,
     // 游戏状态（useGame 兼容接口）

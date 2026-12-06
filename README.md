@@ -8,7 +8,7 @@
 ![Vite](https://img.shields.io/badge/Vite-8-646cff?logo=vite&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?logo=typescript&logoColor=white)
 
-一款使用 Vue 3 和 Three.js 实现的 3D 四人**池州麻将（枞阳有钻麻将）**网页游戏，支持在电脑与手机浏览器中直接游玩。提供**单机对战**（与本地 AI 或自定义大模型 AI 同桌）以及**联机对战**（公网中继 / 局域网热点 / 自托管信令，创建房间或输入 6 位房间码加入）。
+一款使用 Vue 3 和 Three.js 实现的 3D 四人**池州麻将（枞阳有钻麻将）**网页游戏，支持在电脑与手机浏览器中直接游玩。提供**单机对战**（与本地 AI 或自定义大模型 AI 同桌）以及**联机对战**（公网中继 / 局域网热点 / 自托管信令，创建房间或输入 4 位数字房间码加入）。
 
 > 玩法按池州/枞阳有钻麻将规则实现，部分计分细节可能与其他地区或牌馆习惯存在差异，实际行为以本项目代码和游戏内「玩法」面板为准。
 
@@ -45,12 +45,12 @@
 
 ## 游戏截图
 
-![池州麻将对局界面](./docs/QQ20260801-222700.png)
+![池州麻将对局界面](./docs/screenshots/game-table.png)
 
 ## 功能特性
 
 - **单机对战**：本家与三名本地 AI 四人无限局对局（打完一局继续下一局）；可按座位接入自定义大模型（LLM）AI 对手与吐槽语音（TTS）。
-- **多方式联机**（房主权威架构，创建 4 人房间或输入 6 位房间码加入，空位与掉线由 AI 代打，支持 15 秒心跳保活与断网静默重连）：
+- **多方式联机**（房主权威架构，创建 4 人房间或输入 4 位数字房间码加入，空位与掉线由 AI 代打，支持 15 秒心跳保活与断网静默重连）：
   - **公网中继联机**：基于 Cloudflare Workers 的免费 WebSocket 中继，GitHub Pages 部署后电脑、Android、iOS 跨设备直接输入房间码即可联机，也可在大厅直接填写自定义中继地址。
   - **局域网 / 热点联机**：内置零依赖 Node 一体服（`scripts/lan-server.mjs`），同端口同时托管页面与 `/signal` 信令，同一 Wi-Fi 或手机热点下即开即玩。
 - **3D 牌桌与多套主题**：Three.js 实时渲染牌墙、手牌、副露、弃牌、掷骰与胡牌演出；内置 **默认墨玉、欢乐麻将、红木金丝、大模型专属、大模型二次元** 五套主题。
@@ -125,9 +125,9 @@ node scripts/lan-server.mjs
 
 1. 进入 `signaling/cloudflare-worker/` 执行 `npx wrangler deploy`，获取 `wss://<worker-domain>/signal` 地址。
 2. 在 GitHub 仓库的 `Settings -> Secrets and variables -> Actions -> Variables` 中设置 `VITE_SELF_HOST_SIGNALING`。
-3. 触发 GitHub Pages 部署后，所有访问该页面的设备即可直接通过 6 位房间码跨网联机（也可在页面大厅的「联机对战」面板直接粘贴中继地址即时生效）。
+3. 触发 GitHub Pages 部署后，所有访问该页面的设备即可直接通过 4 位数字房间码跨网联机（也可在页面大厅的「联机对战」面板直接粘贴中继地址即时生效）。
 
-详细步骤见 [signaling/cloudflare-worker/README.md](./signaling/cloudflare-worker/README.md)；自托管 Python 信令与 TURN 服务器配置见 [signaling/README.md](./signaling/README.md)。
+详细步骤见 [signaling/cloudflare-worker/README.md](./signaling/cloudflare-worker/README.md)；中继协议与联机说明见 [signaling/README.md](./signaling/README.md)。
 
 ## 操作方式
 

@@ -259,6 +259,10 @@ button { font: inherit; }
 .base-score-badge { margin-right: auto; display: flex; align-items: center; gap: 9px; padding: 5px; color: #f1cc70; font-size: clamp(12px,1cqw,15px); font-weight: 800; letter-spacing: .08em; pointer-events: none; }
 .base-score-badge .badge-room { color: #d0c39e; font-weight: 600; }
 .base-score-badge .signal-icon { width: 18px; height: 18px; object-fit: contain; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
+.base-score-badge .signal-rtt { font-size: 11px; font-variant-numeric: tabular-nums; color: #8ad8a8; }
+.base-score-badge .table-signal[data-signal-level="2"] .signal-rtt { color: #d8d08a; }
+.base-score-badge .table-signal[data-signal-level="1"] .signal-rtt,
+.base-score-badge .table-signal[data-signal-level="0"] .signal-rtt { color: #e0a06a; }
 .base-score-badge .signal-warn { color: #e0a06a; font-size: 11px; }
 .table-meta { display: contents; }
 .table-signal { display: contents; }
@@ -1485,6 +1489,13 @@ button { font: inherit; }
 /* 房间号已并入 base-score-badge（顶栏下方），原顶栏 room-badge 移除 */
 .remote-banner { position: absolute; z-index: 120; top: 12px; left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: 20px; background: color-mix(in srgb, var(--theme-panel) 92%, transparent); border: 1px solid var(--theme-border); color: var(--theme-text); font-size: 13px; letter-spacing: .08em; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
 .remote-banner.error { border-color: var(--theme-negative); color: var(--theme-negative); }
+.remote-banner.recovered { border-color: #62c48c; color: #b7f0ce; }
+.room-game-config { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.room-latency { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-variant-numeric: tabular-nums; color: #8ad8a8; }
+.room-latency[data-signal-level="2"] { color: #d8d08a; }
+.room-latency[data-signal-level="1"],
+.room-latency[data-signal-level="0"] { color: #e0a06a; }
+.room-latency-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 
 /* ── 移动端大厅适配：置于全部基础规则之后，保证压缩规则生效 ──
    手机横屏 16:9 视口高度仅 ~390px，需压缩纵向空间让内容一屏可见。

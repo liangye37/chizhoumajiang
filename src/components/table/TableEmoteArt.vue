@@ -17,7 +17,7 @@ const sprite = computed(() => {
   return {
     width: `${width}px`,
     height: `${props.size}px`,
-    backgroundImage: `url(${imageBase}${props.kind}-impact.png)`,
+    backgroundImage: `url(${imageBase}${props.kind}-impact.webp)`,
     '--sprite-end': `-${(egg ? 19 : 20) * width}px`,
     '--sprite-steps': egg ? 19 : 20,
   }

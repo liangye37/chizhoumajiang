@@ -6,9 +6,10 @@
 import { getVibeClient } from './vibeClient'
 import type { TableThemeName } from '../../../components/table/three/tableTheme'
 
-// 6 位房间码字母表：去掉易混淆字符（0/O、1/I、U），与旧后端一致。
-const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-const ROOM_CODE_LENGTH = 6
+// 4 位纯数字房间码（1000–9999），无前导 0，方便口头报号与手机纯数字键盘输入。
+const ROOM_CODE_MIN = 1000
+const ROOM_CODE_RANGE = 9000
+const DEFAULT_CREATE_ATTEMPTS = 10
 
 export interface RoomConfig {
   mode: 'east' | 'hanchan'
@@ -24,15 +25,12 @@ function requireClient(): VibeHubSDK.Client {
 }
 
 export function generateRoomCode(random: () => number = Math.random): string {
-  let code = ''
-  for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
-    code += ROOM_ALPHABET[Math.floor(random() * ROOM_ALPHABET.length)]
-  }
-  return code
+  const sample = Math.min(1 - Number.EPSILON, Math.max(0, random()))
+  return String(ROOM_CODE_MIN + Math.floor(sample * ROOM_CODE_RANGE))
 }
 
-/** 建房：认领一个 6 位码房间（私密，仅凭码加入）；码冲突时重试。 */
-export async function createRoom(config: RoomConfig, attempts = 5): Promise<VibeHubSDK.Room> {
+/** 建房：认领一个 4 位数字房间码（1000–9999，私密仅凭码加入）；码冲突时重试。 */
+export async function createRoom(config: RoomConfig, attempts = DEFAULT_CREATE_ATTEMPTS): Promise<VibeHubSDK.Room> {
   const client = requireClient()
   for (let i = 0; i < attempts; i++) {
     const room = await client.room.join(generateRoomCode(), { topology: 'host' })
@@ -52,7 +50,7 @@ export async function createRoom(config: RoomConfig, attempts = 5): Promise<Vibe
   throw new Error('创建房间失败：房间码冲突')
 }
 
-/** 加房：按 6 位房间码加入。 */
+/** 加房：按房间码加入（兼容 4 位数字房间码及测试用房间 ID）。 */
 export async function joinRoom(roomId: string): Promise<VibeHubSDK.Room> {
   const client = requireClient()
   return client.room.join(roomId.toUpperCase(), { topology: 'host' })

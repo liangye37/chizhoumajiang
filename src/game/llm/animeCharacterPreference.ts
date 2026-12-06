@@ -36,5 +36,5 @@ const CHARACTER_WITH_LOCAL_AVATAR = new Set([
 export function animeCharacterAvatarUrl(characterId: unknown): string {
   const resolved = resolveAnimeCharacterId(characterId)
   const folder = CHARACTER_WITH_LOCAL_AVATAR.has(resolved) ? resolved : DEFAULT_ANIME_CHARACTER_ID
-  return `${import.meta.env.BASE_URL}img/llm/${folder}/llm-avatar-wenjian.png`
+  return `${import.meta.env.BASE_URL}img/llm/${folder}/llm-avatar-wenjian.webp`
 }

@@ -41,10 +41,11 @@ function Test-ActionImage {
 foreach ($character in $characters) {
   foreach ($kind in $kinds) {
     $source = Join-Path $ProjectRoot "assets-src/llm-anime/characters/$character/actions/$kind.png"
-    $runtime = Join-Path $ProjectRoot "public/themes/llm-anime/v1/characters/$character/actions/$kind.jpg"
+    $runtime = Join-Path $ProjectRoot "public/themes/llm-anime/v1/characters/$character/actions/$kind.webp"
     Test-ActionImage $source 'source action card'
-    Test-ActionImage $runtime 'runtime action card'
-    if (Test-Path -LiteralPath $runtime -PathType Leaf) {
+    if (-not (Test-Path -LiteralPath $runtime -PathType Leaf)) {
+      $errors.Add("missing runtime action card: $runtime")
+    } else {
       $bytes = (Get-Item -LiteralPath $runtime).Length
       if ($bytes -gt $RuntimeCardMaxBytes) {
         $errors.Add("runtime action card exceeds $RuntimeCardMaxBytes bytes ($bytes): $runtime")

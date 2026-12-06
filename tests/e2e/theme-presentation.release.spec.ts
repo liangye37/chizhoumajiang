@@ -142,7 +142,7 @@ test('主题可选纹理失败时回退纯色和渐变且继续 ready', async ({
 
   expect(failedOptionalAssets).toEqual(expect.arrayContaining([
     '/img/llm-table.webp',
-    '/themes/llm-anime/v1/table-felt.png',
+    '/themes/llm-anime/v1/table-felt.webp',
     '/themes/llm-anime/v1/tile-back.png',
   ]))
 })

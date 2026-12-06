@@ -16,7 +16,6 @@ import { lotusLegacyAnalysisConfig } from './game/replay/analysis/lotusLegacyCon
 import { readLlmSettings } from './game/llm/config'
 import type { LlmControllerStats } from './game/llm/llmController'
 import { createActiveGamePort, type GameMode } from './game/core/contracts/activeGamePort'
-import { advanceMatchState } from './game/core/local/matchProgress'
 import { tableHandScope, tableInteractionsActive, type TableInteraction, type TableInteractionEvent } from './game/shared/tableInteractions'
 import { useVibeRemoteGame } from './game/online/useVibeRemoteGame'
 import { initVibeHub } from './game/online/vibe/vibeClient'
@@ -43,6 +42,7 @@ import type { CharacterId } from './game/llm/animeCharacters'
 import { createAnimeFixedTtsExecutor } from './game/llm/animeFixedTtsExecutor'
 import { defaultAvatarForSeat } from './game/core/presentation/avatar'
 import { preloadAnimeCharacterAssets } from './game/core/presentation/llmAnimeAssets'
+import { ensureGameAssetDemands } from './startup/gameAssets'
 import type { PlayerSeed } from './game/shared/runtime/localOpening'
 import { useReplayRecorder } from './game/replay/useReplayRecorder'
 import { createAnalysisStorage } from './game/replay/analysis/storage'
@@ -175,14 +175,49 @@ const lotusLlm = shallowRef(createLotusLlmControllers({ ...llmHook, ...lotusLega
   getThemeName: () => tableThemeName.value,
 }))
 
+const themeLoadingText = ref('')
+let themeRequestToken = 0
+
+async function activateTableTheme(
+  theme: TableThemeName,
+  options: { remoteRoomId?: string } = {},
+) {
+  const token = ++themeRequestToken
+  if (theme === tableThemeName.value) {
+    themeLoadingText.value = ''
+    return
+  }
+  try {
+    await ensureGameAssetDemands([{ kind: 'theme', name: theme }], (progress) => {
+      if (token !== themeRequestToken) return
+      if (progress.totalBytes > 0 && !progress.complete) {
+        const pct = Math.min(99, Math.floor((progress.readyBytes / progress.totalBytes) * 100))
+        themeLoadingText.value = `正在加载主题资源 ${pct}%…`
+      }
+    })
+  } catch (error) {
+    console.warn('主题资源按需预热未完成，将按需回退加载:', theme, error)
+  }
+  if (token !== themeRequestToken) return
+  if (options.remoteRoomId && (gameMode.value !== 'remote' || roomId.value !== options.remoteRoomId)) {
+    themeLoadingText.value = ''
+    return
+  }
+  themeLoadingText.value = ''
+  tableThemeName.value = theme
+}
+
 function preferLlmTableTheme(llmEnabled: boolean) {
   if (shouldAutoUseLlmTheme(llmEnabled, explicitTableThemeSelected.value)) {
-    tableThemeName.value = 'llm'
+    void activateTableTheme('llm')
   }
 }
 
 // 本地配置在 setup 阶段同步读取；无 URL 明确主题时，首屏直接采用大模型专属主题。
 preferLlmTableTheme(lotusLlm.value.enabled)
+if (lotusLlm.value.enabled && tableThemeName.value !== 'llm' && tableThemeName.value !== 'llmAnime') {
+  void ensureGameAssetDemands([{ kind: 'llmAI' }]).catch(() => {})
+}
 // 联机房间的主题仅用于该房间；返回单机时恢复进入联机前的本地主题。
 const localTableThemeName = ref<TableThemeName>(tableThemeName.value)
 // 引擎在 setup 阶段创建，保存配置时通过原地更新种子数组让下一次开局使用新的人设。
@@ -333,17 +368,25 @@ const debugPreviewDraw = () => {
 
 // ── 局域网联机状态 ──────────────────
 const {
-  sessionStatus, wsStatus, sessionError, roomId, mySeat, nickname, playerId, isHost, roomSeats, remoteActions, waitingNextRound, signalQuality,
+  sessionStatus, wsStatus, sessionError, roomId, mySeat, nickname, playerId, isHost, roomSeats, remoteActions, waitingNextRound, signalQuality, rttMs, reconnectedNotice,
   rejoining,
   roomTableThemeName,
   autoPlay: remoteAutoPlay, toggleAutoPlay,
 } = onlineSession
 
 watch(roomTableThemeName, (themeName) => {
-  if (gameMode.value === 'remote' && roomId.value) tableThemeName.value = themeName
+  if (gameMode.value === 'remote' && roomId.value) {
+    void activateTableTheme(themeName, { remoteRoomId: roomId.value })
+  }
 })
 watch([gameMode, roomId], ([mode, currentRoomId]) => {
-  if (mode === 'remote' && currentRoomId) tableThemeName.value = roomTableThemeName.value
+  if (mode === 'remote' && currentRoomId) {
+    void activateTableTheme(roomTableThemeName.value, { remoteRoomId: currentRoomId })
+  } else if (themeLoadingText.value) {
+    // 离开房间时取消未完成的远端主题加载，避免晚到的资源覆盖本机主题。
+    themeRequestToken += 1
+    themeLoadingText.value = ''
+  }
 })
 // 联机房间内本家角色变化 → 同步到大厅座位（房主广播 / 客户端发送 lobby_character）。
 watch(animeCharacterId, (value) => {
@@ -356,6 +399,8 @@ watch(gameMode, (mode, previousMode) => {
   if (mode === 'remote' && previousMode === 'local') {
     localTableThemeName.value = tableThemeName.value
   } else if (mode === 'local' && previousMode === 'remote') {
+    themeRequestToken += 1
+    themeLoadingText.value = ''
     tableThemeName.value = localTableThemeName.value
   }
 }, { flush: 'sync' })
@@ -514,6 +559,9 @@ function applyLlmSettings() {
   lotusLlm.value = nextLotusLlm
 
   preferLlmTableTheme(nextLotusLlm.enabled)
+  if (nextLotusLlm.enabled) {
+    void ensureGameAssetDemands([{ kind: 'llmAI' }]).catch(() => {})
+  }
 }
 // 真人座位集合（用于结算页举报按钮）：本地模式仅本家（seat 0）为真人；
 // 远程模式以 P2P 房间的真人座位为准（AI 补位不在 roomSeats 中）。
@@ -527,14 +575,6 @@ watch(result, (value) => {
   // 联机场末消息可以清除 result，末局结算仍由界面保留。
   if (value || !matchFinished.value) resultVisible.value = Boolean(value)
 })
-
-const lastRound = computed(() => Boolean(result.value && advanceMatchState({
-  round: round.value,
-  dealer: dealer.value,
-  honba: honba.value,
-  matchType: game.matchType.value,
-  result: result.value,
-}).finished))
 
 const continueCountdown = useRemoteContinueCountdown({
   gameMode,
@@ -565,16 +605,16 @@ function changeTableTheme(theme: TableThemeName) {
   if (gameMode.value === 'remote' && roomId.value) {
     // 联机房间内主题由房主权威控制：非房主（或开局后）禁用切换。
     if (!isHost.value) return
-    tableThemeName.value = theme
+    void activateTableTheme(theme, { remoteRoomId: roomId.value })
     remoteActions.configureTableTheme(theme)
     return
   }
-  tableThemeName.value = theme
   explicitTableThemeSelected.value = true
   const url = new URL(window.location.href)
   // 手动选择（包括墨玉）始终写入 URL，确保 LLM 开启时刷新后仍尊重用户覆盖。
   url.searchParams.set('theme', theme)
   window.history.replaceState(window.history.state, '', url)
+  void activateTableTheme(theme)
 }
 
 </script>
@@ -590,8 +630,10 @@ function changeTableTheme(theme: TableThemeName) {
     :data-theme-loading="themePresentation.presentation.loading"
     :style="themePresentationStyle"
   >
-    <div v-if="gameMode === 'remote' && wsStatus === 'reconnecting' && !matchFinished" class="remote-banner" role="status">{{ phase === 'lobby' ? '网络断开，正在重连…' : '房主连接中断，等待恢复…' }}</div>
+    <div v-if="gameMode === 'remote' && wsStatus === 'reconnecting' && !matchFinished" class="remote-banner" role="status">{{ phase === 'lobby' ? '网络波动，正在静默重连…' : (isHost ? '中继连接中断，正在重连…' : '房主连接中断，等待恢复…') }}</div>
     <div v-else-if="gameMode === 'remote' && wsStatus === 'closed' && roomId && !matchFinished" class="remote-banner error" role="status">连接已断开，正在尝试恢复…</div>
+    <div v-else-if="gameMode === 'remote' && reconnectedNotice && wsStatus === 'connected' && roomId && !matchFinished" class="remote-banner recovered" role="status">网络已恢复</div>
+    <div v-if="themeLoadingText" class="remote-banner" role="status">{{ themeLoadingText }}</div>
     <div v-if="gameMode === 'remote' && rejoining" class="remote-banner" role="status">尝试重新加入房间…</div>
     <div v-if="gameMode === 'remote' && waitingNextRound" class="remote-banner" role="status">已确认，等待其他玩家…</div>
     <div class="" :class="{ 'has-three-scene': players.length }">
@@ -605,6 +647,7 @@ function changeTableTheme(theme: TableThemeName) {
         :base-score="undefined"
         :room-id="roomId"
         :signal-quality="signalQuality"
+        :rtt-ms="rttMs"
         :signal-warning-threshold="1"
         :theme-name="tableThemeName"
         :theme-locked="themeLocked"
@@ -714,6 +757,8 @@ function changeTableTheme(theme: TableThemeName) {
         :copied="copied"
         :leaving="leaving"
         :closing="closing"
+        :signal-quality="signalQuality"
+        :rtt-ms="rttMs"
         @start-local="startGameWithAudio"
         @create-room="createRemoteRoom"
         @join-room="joinRemoteRoom"
@@ -730,7 +775,6 @@ function changeTableTheme(theme: TableThemeName) {
         v-model:result-visible="resultVisible"
         :result="result"
         :match-finished="matchFinished"
-        :last-round="lastRound"
         :can-finish-match="gameMode === 'local' || isHost"
         :dealer="dealer"
         :waiting-next-round="waitingNextRound"

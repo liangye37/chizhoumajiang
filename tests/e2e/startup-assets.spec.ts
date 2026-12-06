@@ -62,10 +62,15 @@ test('a production release opens a match using its cache on a second visit', asy
     })
     const address = server.httpServer.address() as { port: number }
     await page.route(/^https:\/\//, route => route.fulfill({ contentType: 'text/javascript', body: '' }))
+    const optionalPackRequests: string[] = []
     let release!: () => void
     const pause = new Promise<void>(resolve => { release = resolve })
-    await page.route('**/img/llm/**', async route => {
+    await page.route('**/audio/bg.ogg', async route => {
       await pause
+      await route.continue()
+    })
+    await page.route(/\/(themes\/llm-anime|img\/llm)\//, async route => {
+      optionalPackRequests.push(route.request().url())
       await route.continue()
     })
     try {
@@ -82,7 +87,9 @@ test('a production release opens a match using its cache on a second visit', asy
     await page.setViewportSize({ width: 1280, height: 800 })
     const start = page.getByRole('button', { name: /开始对局/ })
     await expect(start).toBeVisible({ timeout: 20_000 })
-    expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toContain(base + 'game-assets-sw.js')
+    expect(optionalPackRequests).toEqual([])
+    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? ''), { timeout: 10_000 })
+      .toContain(base + 'game-assets-sw.js')
     denyGameAssets = true
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(start).toBeVisible({ timeout: 15_000 })

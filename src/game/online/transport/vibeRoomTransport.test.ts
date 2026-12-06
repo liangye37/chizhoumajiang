@@ -171,4 +171,54 @@ describe('vibeRoomTransport（SDK 事件驱动）', () => {
     expect(onHostConnectionLost).toHaveBeenCalledOnce()
     transport.close()
   })
+
+  it('WS 中继 RTT 更新信号档位，断网重连确认后恢复时短暂提示「网络已恢复」', () => {
+    vi.useFakeTimers()
+    const room = createMockVibeRoom(true) as ReturnType<typeof createMockVibeRoom> & {
+      getRelayHealth?: () => { connectionState: 'connected' | 'reconnecting' | 'closed'; rttMs: number | null; rttP95Ms: number | null }
+      onRelayHealthChange?: (cb: (s: { connectionState: 'connected' | 'reconnecting' | 'closed'; rttMs: number | null; rttP95Ms: number | null }) => void) => () => void
+    }
+    let health: { connectionState: 'connected' | 'reconnecting' | 'closed'; rttMs: number | null; rttP95Ms: number | null } = {
+      connectionState: 'connected',
+      rttMs: 42,
+      rttP95Ms: 42,
+    }
+    let listener: ((s: typeof health) => void) | null = null
+    room.getRelayHealth = () => health
+    room.onRelayHealthChange = (cb) => {
+      listener = cb
+      return () => { listener = null }
+    }
+
+    const transport = createVibeRoomTransport({ getRoom: () => room, onMessage: () => {} })
+    transport.open({ signalOnly: true })
+    expect(transport.rttMs.value).toBe(42)
+    expect(transport.signalQuality.value).toBe(3)
+    expect(transport.reconnectedNotice.value).toBe(false)
+
+    // 高延迟 → 信号降档
+    health = { connectionState: 'connected', rttMs: 360, rttP95Ms: 360 }
+    listener?.(health)
+    expect(transport.rttMs.value).toBe(360)
+    expect(transport.signalQuality.value).toBe(1)
+
+    // 进入静默重连：1.2s 内暂不展示横幅，满 1.2s 进入 reconnecting
+    health = { connectionState: 'reconnecting', rttMs: null, rttP95Ms: null }
+    listener?.(health)
+    expect(transport.status.value).toBe('connected')
+    expect(transport.rttMs.value).toBeNull()
+    vi.advanceTimersByTime(1200)
+    expect(transport.status.value).toBe('reconnecting')
+
+    // 重连恢复：展示 2.5s「网络已恢复」轻提示，随后自动消失
+    health = { connectionState: 'connected', rttMs: 55, rttP95Ms: 55 }
+    listener?.(health)
+    expect(transport.status.value).toBe('connected')
+    expect(transport.reconnectedNotice.value).toBe(true)
+    expect(transport.rttMs.value).toBe(55)
+    vi.advanceTimersByTime(2500)
+    expect(transport.reconnectedNotice.value).toBe(false)
+
+    transport.close()
+  })
 })

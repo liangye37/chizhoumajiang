@@ -2,7 +2,7 @@
 // 回放控制条（对应参考图底部）：牌山余张 / 上一局 / 局切换 / 上一步 / 巡目 / 下一步 / 下一局 / 播放 / 调速。
 // 按需求**不含进度条**，也不支持拖动或点击时间轴定位。
 import { computed } from 'vue'
-import { formatPosition, formatTurn } from '../../game/replay/format'
+import { formatPosition, formatTurn, roundLabelFor } from '../../game/replay/format'
 import { REPLAY_SPEEDS, type ReplaySpeed } from '../../game/replay/useReplayPlayer'
 import type { ReplayFrame } from '../../game/replay/projection'
 import type { ReplayRound } from '../../game/replay/types'
@@ -28,7 +28,6 @@ const emit = defineEmits<{
 
 const speed = defineModel<ReplaySpeed>('speed', { required: true })
 
-const roundLabel = computed(() => props.rounds[props.roundIndex]?.roundLabel ?? '—')
 const position = computed(() => formatPosition(props.frameIndex + 1, props.frameCount))
 
 function shiftRound(offset: number) {
@@ -49,7 +48,7 @@ function shiftRound(offset: number) {
     <label class="replay-round">
       <span class="sr-only">切换牌局</span>
       <select :value="roundIndex" @change="emit('round', Number(($event.target as HTMLSelectElement).value))">
-        <option v-for="(round, index) in rounds" :key="round.id" :value="index">{{ round.roundLabel }}</option>
+        <option v-for="(round, index) in rounds" :key="round.id" :value="index">{{ roundLabelFor(round.round) }}</option>
       </select>
     </label>
 

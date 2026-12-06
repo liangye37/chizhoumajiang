@@ -11,10 +11,10 @@ import {
 
 /** 策略 → 裁切文件名 */
 const STYLE_AVATARS: Record<LlmStyle, string> = {
-  激进: 'llm-avatar-jijin.png',
-  稳健: 'llm-avatar-wenjian.png',
-  话痨: 'llm-avatar-huayao.png',
-  高冷: 'llm-avatar-gaoleng.png',
+  激进: 'llm-avatar-jijin.webp',
+  稳健: 'llm-avatar-wenjian.webp',
+  话痨: 'llm-avatar-huayao.webp',
+  高冷: 'llm-avatar-gaoleng.webp',
 }
 
 /** 供应商档案：文件夹名（其英文名）+ 默认昵称（对齐二次元角色名）。 */

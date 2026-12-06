@@ -128,4 +128,36 @@ describe('selfHostSignaling（心跳、静默重连与不可重试断开）', ()
     vi.advanceTimersByTime(10_000)
     expect(FakeWebSocket.instances).toHaveLength(1)
   })
+
+  it('首连 1s 后发送首轮 ping 测得 RTT，并在重连抖动期间上报 reconnecting→connected 状态变化', async () => {
+    const connPromise = openSignaling('wss://relay.liangye.asia/signal', '5832', 'peer-1')
+    const first = FakeWebSocket.instances[0]!
+    first.open()
+    first.receive({ type: 'welcome', peerId: 'peer-1', roomId: '5832', hostId: 'peer-1', members: ['peer-1'], relay: true })
+    const conn = await connPromise
+
+    const states: Array<{ connectionState: string; rttMs: number | null }> = []
+    conn.onHealthChange?.((s) => states.push({ connectionState: s.connectionState, rttMs: s.rttMs }))
+    expect(conn.getHealth?.()).toEqual({ connectionState: 'connected', rttMs: null, rttP95Ms: null })
+
+    // 1s 后发出首轮 ping，45ms 后收到 pong → RTT 记录为 45ms
+    vi.advanceTimersByTime(1_000)
+    expect(first.sent).toContain('{"type":"ping"}')
+    vi.advanceTimersByTime(45)
+    first.receive({ type: 'pong' })
+    expect(conn.getHealth?.()).toEqual({ connectionState: 'connected', rttMs: 45, rttP95Ms: 45 })
+
+    // 异常断开 → 进入 reconnecting 并清空 RTT
+    first.close(1006, 'network_drop')
+    expect(conn.getHealth?.()).toEqual({ connectionState: 'reconnecting', rttMs: null, rttP95Ms: null })
+
+    // 重连成功 → 恢复 connected
+    vi.advanceTimersByTime(300)
+    const second = FakeWebSocket.instances[1]!
+    second.open()
+    second.receive({ type: 'welcome', peerId: 'peer-1', roomId: '5832', hostId: 'peer-1', members: ['peer-1'], relay: true })
+    expect(conn.getHealth?.().connectionState).toBe('connected')
+    expect(states.map((s) => s.connectionState)).toEqual(['connected', 'reconnecting', 'connected'])
+    conn.close()
+  })
 })

@@ -67,7 +67,7 @@ describe('千问 Token Plan 预置走自家透传网关', () => {
     const preset = tokenPlanPreset()
     expect(avatarFolderOf({ baseUrl: template.baseUrl, providerType: template.providerType, model: template.model }))
       .toBe('qwen')
-    expect(avatarFor(preset, '高冷')).toContain('img/llm/qwen/llm-avatar-gaoleng.png')
+    expect(avatarFor(preset, '高冷')).toContain('img/llm/qwen/llm-avatar-gaoleng.webp')
     expect(defaultNicknameFor(template.baseUrl, template.name)).toBe('千问大小姐')
     expect(resolveLocalTtsVoiceKey(preset)).toBe('qwen')
     // 直接填供应商原地址（旧配置）也应识别为千问，避免迁移后变成「自定义」。

@@ -7,7 +7,7 @@ export const PLAYER_SEED = [
   { name: '东山少爷', avatar: `${AVATAR_BASE}young-master.svg`, score: 1000 },
 ]
 
-export const MATCH_HANDS = { east: Number.POSITIVE_INFINITY, hanchan: Number.POSITIVE_INFINITY } as const
+// 历史场次编码仍用于联机协议与回放。
 export const MATCH_NAMES = { east: '无限局', hanchan: '无限局' } as const
 
 // 视觉节奏延迟（非 AI 思考，用于动作动画展示与牌桌节奏）。

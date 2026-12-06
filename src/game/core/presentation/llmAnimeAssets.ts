@@ -26,7 +26,7 @@ export function animeActionArtUrl(characterId: unknown, action: AnimeActionKey):
   const resolved = resolveAnimeCharacterId(characterId)
   if (!SHIPPED_ACTION_CARD_SET.has(resolved)) return null
   const kind = animeActionCardKind(action)
-  return `${import.meta.env.BASE_URL}themes/llm-anime/${LLM_ANIME_ASSET_VERSION}/characters/${resolved}/actions/${kind}.jpg`
+  return `${import.meta.env.BASE_URL}themes/llm-anime/${LLM_ANIME_ASSET_VERSION}/characters/${resolved}/actions/${kind}.webp`
 }
 
 // 二次元主题的角色头像与鸣牌/胡牌立绘预热：选择主题或开局前拉进浏览器缓存，

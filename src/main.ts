@@ -1,4 +1,11 @@
-import { createGamePreloader, type AssetProgress } from './startup/gameAssets'
+import {
+  createGameAssetLoader,
+  registerGameAssetLoader,
+  resolveInitialStartupDemands,
+  type AssetDemand,
+  type AssetProgress,
+  type GameAsset,
+} from './startup/gameAssets'
 
 const splash = document.querySelector<HTMLElement>('#game-startup')!
 const bar = splash.querySelector('progress')!
@@ -23,29 +30,39 @@ function showProgress(progress: AssetProgress) {
       rate = bytesPerSecond > 0 ? ' · ' + mb(bytesPerSecond) + ' MB/s' : ''
       lastSample = { time: now, bytes: progress.readyBytes }
     }
-    bar.value = progress.complete ? 100 : Math.min(99, Math.floor(progress.readyBytes / progress.totalBytes * 100))
+    const ratio = progress.totalBytes > 0 ? progress.readyBytes / progress.totalBytes : 1
+    bar.value = progress.complete ? 100 : Math.min(99, Math.floor(ratio * 100))
     percent.textContent = bar.value + '%'
     detail.textContent = '已准备 ' + mb(progress.readyBytes) + ' / ' + mb(progress.totalBytes) + ' MB' + (progress.complete ? '' : rate)
   })
 }
 
-let preload: () => Promise<void>
+let loader: ReturnType<typeof createGameAssetLoader> | undefined
+let startupDemands: AssetDemand[] = []
+
+function safeLocalStorage(): Storage | undefined {
+  try { return window.localStorage } catch { return undefined }
+}
+
 async function start() {
   retry.hidden = true
   status.textContent = '正在加载游戏资源'
   try {
-    if (!preload) {
-      const assets = JSON.parse(document.getElementById('game-asset-manifest')!.textContent!)
+    if (!loader) {
+      const assets = JSON.parse(document.getElementById('game-asset-manifest')!.textContent!) as GameAsset[]
       if (!assets.length) throw new Error('资源清单为空')
-      preload = createGamePreloader(assets, showProgress)
+      loader = createGameAssetLoader(assets)
+      registerGameAssetLoader(loader)
+      startupDemands = resolveInitialStartupDemands(window.location.search, safeLocalStorage())
     }
-    await preload()
+    await loader.ensureAssets(startupDemands, showProgress)
+    void loader.pruneObsolete()
   } catch (error) {
     cancelAnimationFrame(frame)
     status.textContent = '资源加载未完成'
     detail.textContent = '请检查网络后重试 · ' + (error instanceof Error ? error.message : '')
     retry.hidden = false
-    retry.onclick = preload ? start : () => location.reload()
+    retry.onclick = loader ? start : () => location.reload()
     return
   }
   status.textContent = '正在进入游戏大厅'

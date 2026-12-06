@@ -21,7 +21,6 @@ interface Props {
   result: RoundResult | null
   resultVisible: boolean
   matchFinished: boolean
-  lastRound?: boolean
   /** 是否允许在当前结算页主动结束本场（单机始终允许，联机仅房主允许）。 */
   canFinishMatch?: boolean
   dealer: number
@@ -99,7 +98,6 @@ const roundKey = computed(() => {
 const rankingRequested = ref(false)
 const showRanking = computed(() => finalRankingLab.value
   || (props.matchFinished && (rankingRequested.value || !roundResult.value)))
-const isLastRound = computed(() => props.lastRound || props.matchFinished)
 const restoredSettlement = ref(false)
 let trackedResultWasOpened = false
 
@@ -112,14 +110,14 @@ watch([() => props.result, () => props.matchFinished], ([result, finished], prev
     settledRound.value = null
   }
   // 无限局由玩家/房主主动终局：终局状态落地时全员直接展示最终排名（仍可切回查看本局结算）。
-  if (finished && !previousFinished && !props.lastRound) {
+  if (finished && !previousFinished) {
     rankingRequested.value = true
   }
 }, { immediate: true })
 
 watch([roundKey, () => props.resultVisible, showRanking], ([key, visible, ranking], [previousKey]) => {
   if (key !== previousKey) {
-    rankingRequested.value = false
+    if (!props.matchFinished) rankingRequested.value = false
     trackedResultWasOpened = false
     restoredSettlement.value = false
   }
@@ -129,13 +127,12 @@ watch([roundKey, () => props.resultVisible, showRanking], ([key, visible, rankin
 }, { immediate: true })
 
 function continueFromRound() {
-  if (isLastRound.value) rankingRequested.value = true
-  if (!props.matchFinished) emit('nextRound')
+  if (props.matchFinished) rankingRequested.value = true
+  else emit('nextRound')
 }
 
 function finishCurrentMatch() {
-  if (isLastRound.value || !props.canFinishMatch) return
-  rankingRequested.value = true
+  if (props.matchFinished || !props.canFinishMatch) return
   emit('finishMatch')
 }
 
@@ -224,14 +221,14 @@ const relativeSeat = computed<0 | 1 | 2 | 3>(() => {
           <div class="result-actions">
             <button class="secondary" @click="$emit('update:resultVisible', false)">查看牌桌</button>
             <button
-              v-if="canFinishMatch && !isLastRound"
+              v-if="canFinishMatch && !matchFinished"
               type="button"
               class="secondary"
               @click="finishCurrentMatch"
             >结束本场</button>
             <button :disabled="waitingNextRound && !matchFinished" @click="continueFromRound">
               <template v-if="waitingNextRound && !matchFinished">等待其他玩家确定...</template>
-              <template v-else-if="isLastRound">查看最终排名</template>
+              <template v-else-if="matchFinished">查看最终排名</template>
               <template v-else>继续<template v-if="gameMode === 'remote' && continueCountdown > 0"> ({{ continueCountdown }})</template></template>
             </button>
           </div>
@@ -270,7 +267,7 @@ const relativeSeat = computed<0 | 1 | 2 | 3>(() => {
     {{ showRanking ? '查看最终排名' : '查看结算' }}
   </button>
   <button
-    v-if="gameMode === 'remote' && roundResult && !resultVisible && !isLastRound"
+    v-if="gameMode === 'remote' && roundResult && !resultVisible && !matchFinished"
     class="result-reopen continue"
     :disabled="waitingNextRound"
     @click="$emit('nextRound')"

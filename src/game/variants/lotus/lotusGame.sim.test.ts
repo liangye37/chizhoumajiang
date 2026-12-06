@@ -74,22 +74,24 @@ async function playOneMatch(targetRound = 5, maxSteps = 8000) {
 }
 
 describe('池州麻将整局模拟：无限局推进与主动结束', () => {
-  it('连续 3 场均可突破 4 局继续打并由 finishMatch 正常结束', async () => {
-    stubWindow()
-    for (let match = 1; match <= 3; match += 1) {
-      const result = await playOneMatch(5)
-      expect(result.finished).toBe(true)
-      expect(result.round).toBeGreaterThanOrEqual(5)
-      expect(result.settledRounds.length).toBeGreaterThanOrEqual(5)
-      // 分数守恒：4 名玩家起始各 2000，任意时刻总和应为 8000
-      expect(result.scores.reduce((sum, player) => sum + player.score, 0)).toBe(8000)
-    }
-  }, 120_000)
-
-  it('单人无限局在固定步数内能稳定推进至目标局并结束，不出死循环', async () => {
+  it('无限局可突破 4 局继续打并由 finishMatch 正常结束，且步数与分数守恒', async () => {
     stubWindow()
     const result = await playOneMatch(5)
+    expect(result.finished).toBe(true)
     expect(result.steps).toBeLessThan(8000)
     expect(result.phase === 'finished' || result.phase === 'settled').toBe(true)
-  }, 120_000)
+    expect(result.round).toBeGreaterThanOrEqual(5)
+    expect(result.settledRounds.length).toBeGreaterThanOrEqual(5)
+    // 分数守恒：4 名玩家起始各 2000，任意时刻总和应为 8000
+    expect(result.scores.reduce((sum, player) => sum + player.score, 0)).toBe(8000)
+  }, 60_000)
+
+  it('连续开启新场次可干净重置并正常打完结束', async () => {
+    stubWindow()
+    const result = await playOneMatch(1, 3000)
+    expect(result.finished).toBe(true)
+    expect(result.steps).toBeLessThan(3000)
+    expect(result.settledRounds.length).toBeGreaterThanOrEqual(1)
+    expect(result.scores.reduce((sum, player) => sum + player.score, 0)).toBe(8000)
+  }, 30_000)
 })

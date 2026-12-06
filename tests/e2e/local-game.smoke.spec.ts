@@ -65,5 +65,8 @@ test('runs the win presentation through reveal into settlement', async ({ page }
     window as unknown as { __winEffectDataIds?: number[] }
   ).__winEffectDataIds ?? [])
   expect(winEffectDataIds.length).toBeGreaterThan(0)
+  await expect(page.getByRole('button', { name: '继续', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '结束本场', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: '最终排名' })).toBeVisible()
   expect(pageErrors).toEqual([])
 })

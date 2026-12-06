@@ -124,7 +124,7 @@ test('P2P 双客户端移动房间、AI 上限、主题锁定与重连恢复', a
   const code = await host.locator('.room-code strong').innerText()
   await expect(host.locator('.room-seat')).toHaveCount(4)
   await client.locator('.remote-join-btn').click()
-  await client.getByPlaceholder('输入 6 位房间码').fill(code)
+  await client.getByPlaceholder('输入 4 位数字房间码').fill(code)
   await client.locator('.dialog-actions .primary').click()
   await expect(client.getByRole('button', { name: '准备 / 取消准备', exact: true })).toBeVisible({ timeout: 25_000 })
   for (const [theme, label] of themes) {

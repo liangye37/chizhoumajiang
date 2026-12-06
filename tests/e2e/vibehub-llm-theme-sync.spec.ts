@@ -82,7 +82,7 @@ test('vibehub 房主的大模型房间主题同步到客户端并用于联机牌
     const roomCode = (await host.locator('.room-code strong').innerText()).trim()
 
     await client.getByRole('button', { name: '加入房间', exact: true }).click()
-    await client.getByPlaceholder('输入 6 位房间码').fill(roomCode)
+    await client.getByPlaceholder('输入 4 位数字房间码').fill(roomCode)
     await client.getByRole('button', { name: '确认加入', exact: true }).click()
     await acceptDisclaimerIfShown(client)
     try {

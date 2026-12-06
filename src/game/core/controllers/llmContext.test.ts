@@ -29,7 +29,7 @@ describe('llmContext meta builder', () => {
     expect(meta.dealerIndex).toBe(0)
     expect(meta.roundIndex).toBe(2)
     expect(meta.wallCount).toBe(2)
-    // 庄家在 0 座：座位 1 = 南；东风场恒为东
+    // 庄家在 0 座，座位 1 = 南
     expect(meta.seatWind).toBe('南')
     expect(meta.roundWind).toBe('东')
     expect(meta.requestId).toBe('turn-1-1')
@@ -47,7 +47,7 @@ describe('llmContext meta builder', () => {
     expect(llm.meta(3, 'turn').requestId).toBe('turn-3-3')
   })
 
-  it('座位风随庄家旋转；半庄场后 4 局为南', () => {
+  it('座位风随庄家旋转，场风字段不随局数变动', () => {
     const state = createLocalGameState()
     state.players.push(player(0), player(1), player(2), player(3))
     state.dealer.value = 1
@@ -57,7 +57,7 @@ describe('llmContext meta builder', () => {
     // 庄家 1 座：座位 0 = 北、座位 2 = 南（对齐 tableLayout.windForSeat 旋转）
     expect(llm.meta(0, 'turn').seatWind).toBe('北')
     expect(llm.meta(2, 'turn').seatWind).toBe('南')
-    expect(llm.meta(0, 'turn').roundWind).toBe('南')
+    expect(llm.meta(0, 'turn').roundWind).toBe('东')
   })
 
   it('可见牌：己方含手牌+副露+弃牌；他人仅公开弃牌/副露', () => {

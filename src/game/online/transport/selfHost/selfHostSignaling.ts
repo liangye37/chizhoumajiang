@@ -10,6 +10,16 @@ export type SignalingEvent =
   | { type: 'meta'; meta: Record<string, unknown> | null }
   | { type: 'error'; message: string }
 
+export type SignalingConnectionState = 'connected' | 'reconnecting' | 'closed'
+
+export interface SignalingHealthSnapshot {
+  connectionState: SignalingConnectionState
+  /** 最近一次 ping/pong 测得的往返延迟（ms）；尚未测得或断线重连中为 null。 */
+  rttMs: number | null
+  /** 最近窗口（最多 5 次）的 P95 往返延迟（ms），供信号格档位评估。 */
+  rttP95Ms: number | null
+}
+
 export interface SignalingConnection {
   readonly roomId: string
   readonly peerId: string
@@ -21,16 +31,35 @@ export interface SignalingConnection {
   send(message: Record<string, unknown>): void
   onEvent(callback: (event: SignalingEvent) => void): () => void
   onClose(callback: () => void): () => void
+  /** 读取当前信令连接状态与 RTT 快照。 */
+  getHealth?(): SignalingHealthSnapshot
+  /** 订阅信令连接状态或 RTT 变化（不触发伪 peer 事件）。 */
+  onHealthChange?(callback: (snapshot: SignalingHealthSnapshot) => void): () => void
   requestMeta(timeoutMs?: number): Promise<Record<string, unknown> | null>
   close(): void
 }
 
 const JOIN_TIMEOUT_MS = 8000
 const META_TIMEOUT_MS = 4000
+const INITIAL_PING_DELAY_MS = 1000
 const HEARTBEAT_INTERVAL_MS = 15000
 const PONG_TIMEOUT_MS = 12000
+const MAX_RTT_SAMPLES = 5
 const RECONNECT_DELAYS_MS = [300, 1000, 2000, 3000, 5000, 5000, 5000, 5000]
 const MAX_PENDING_QUEUE = 32
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now()
+}
+
+function computeRttP95(samples: readonly number[]): number | null {
+  if (samples.length === 0) return null
+  const sorted = [...samples].sort((a, b) => a - b)
+  const index = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)
+  return sorted[index] ?? null
+}
 
 function withRoomQuery(url: string, roomId: string): string {
   try {
@@ -55,6 +84,7 @@ export function openSignaling(
     const targetUrl = withRoomQuery(url, roomId)
     const eventHandlers = new Set<(event: SignalingEvent) => void>()
     const closeHandlers = new Set<() => void>()
+    const healthHandlers = new Set<(snapshot: SignalingHealthSnapshot) => void>()
     const pendingQueue: string[] = []
     let ws: WebSocket | null = null
     let hostId = ''
@@ -65,18 +95,38 @@ export function openSignaling(
     let manuallyClosed = false
     let closeEmitted = false
     let reconnectAttempt = 0
+    let socketGeneration = 0
+    let connectionState: SignalingConnectionState = 'connected'
+    let rttSamples: number[] = []
+    let latestRttMs: number | null = null
+    let pendingPing: { generation: number; sentAt: number; expired: boolean } | null = null
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null
     let welcomeTimer: ReturnType<typeof setTimeout> | null = null
+    let initialPingTimer: ReturnType<typeof setTimeout> | null = null
     let heartbeatTimer: ReturnType<typeof setInterval> | null = null
     let pongTimer: ReturnType<typeof setTimeout> | null = null
 
     const joinTimer = setTimeout(() => fail(new Error('信令握手超时')), JOIN_TIMEOUT_MS)
+
+    function snapshotHealth(): SignalingHealthSnapshot {
+      return {
+        connectionState,
+        rttMs: latestRttMs,
+        rttP95Ms: computeRttP95(rttSamples),
+      }
+    }
+
+    function emitHealth() {
+      const snapshot = snapshotHealth()
+      healthHandlers.forEach((handler) => handler(snapshot))
+    }
 
     function clearWelcomeTimer() {
       if (welcomeTimer != null) { clearTimeout(welcomeTimer); welcomeTimer = null }
     }
 
     function clearHeartbeat() {
+      if (initialPingTimer != null) { clearTimeout(initialPingTimer); initialPingTimer = null }
       if (heartbeatTimer != null) { clearInterval(heartbeatTimer); heartbeatTimer = null }
       if (pongTimer != null) { clearTimeout(pongTimer); pongTimer = null }
     }
@@ -85,20 +135,33 @@ export function openSignaling(
       if (reconnectTimer != null) { clearTimeout(reconnectTimer); reconnectTimer = null }
     }
 
+    function sendPingProbe() {
+      if (manuallyClosed || !ws || ws.readyState !== WebSocket.OPEN) return
+      // 同一 socket 同一时刻仅允许一个在途 ping，避免迟到 pong 错配给新 probe
+      if (pendingPing && pendingPing.generation === socketGeneration) return
+      const generation = socketGeneration
+      try { ws.send('{"type":"ping"}') } catch { return }
+      pendingPing = { generation, sentAt: nowMs(), expired: false }
+      if (pongTimer != null) clearTimeout(pongTimer)
+      pongTimer = setTimeout(() => {
+        pongTimer = null
+        if (pendingPing && pendingPing.generation === generation) {
+          pendingPing.expired = true
+        }
+        // 12s 未收到任何服务端消息/pong → 判定半开死链，主动触发快速重连
+        if (!manuallyClosed && ws && socketGeneration === generation) {
+          try { ws.close() } catch { /* noop */ }
+        }
+      }, PONG_TIMEOUT_MS)
+    }
+
     function startHeartbeat() {
       clearHeartbeat()
-      heartbeatTimer = setInterval(() => {
-        if (manuallyClosed || !ws || ws.readyState !== WebSocket.OPEN) return
-        try { ws.send('{"type":"ping"}') } catch { return }
-        if (pongTimer != null) clearTimeout(pongTimer)
-        pongTimer = setTimeout(() => {
-          pongTimer = null
-          // 12s 未收到任何服务端消息/pong → 判定半开死链，主动触发快速重连
-          if (!manuallyClosed && ws) {
-            try { ws.close() } catch { /* noop */ }
-          }
-        }, PONG_TIMEOUT_MS)
-      }, HEARTBEAT_INTERVAL_MS)
+      initialPingTimer = setTimeout(() => {
+        initialPingTimer = null
+        sendPingProbe()
+      }, INITIAL_PING_DELAY_MS)
+      heartbeatTimer = setInterval(sendPingProbe, HEARTBEAT_INTERVAL_MS)
     }
 
     function fail(error: Error) {
@@ -122,6 +185,11 @@ export function openSignaling(
       clearWelcomeTimer()
       clearHeartbeat()
       clearReconnectTimer()
+      pendingPing = null
+      latestRttMs = null
+      rttSamples = []
+      connectionState = 'closed'
+      emitHealth()
       closeHandlers.forEach((handler) => handler())
     }
 
@@ -138,6 +206,13 @@ export function openSignaling(
       if (reconnectAttempt >= RECONNECT_DELAYS_MS.length) {
         emitClose()
         return
+      }
+      pendingPing = null
+      latestRttMs = null
+      rttSamples = []
+      if (connectionState !== 'reconnecting') {
+        connectionState = 'reconnecting'
+        emitHealth()
       }
       const delay = RECONNECT_DELAYS_MS[reconnectAttempt++]
       clearReconnectTimer()
@@ -156,6 +231,8 @@ export function openSignaling(
         else scheduleReconnect()
         return
       }
+      socketGeneration += 1
+      pendingPing = null
       ws = socket
       joined = false
       clearWelcomeTimer()
@@ -181,7 +258,19 @@ export function openSignaling(
         let message: unknown
         try { message = JSON.parse(String(raw.data)) } catch { return }
         if (typeof message !== 'object' || message === null) return
-        if ((message as { type?: unknown }).type === 'pong') return
+        if ((message as { type?: unknown }).type === 'pong') {
+          if (pendingPing && pendingPing.generation === socketGeneration) {
+            const probe = pendingPing
+            pendingPing = null
+            if (!probe.expired) {
+              const rtt = Math.max(0, Math.round(nowMs() - probe.sentAt))
+              latestRttMs = rtt
+              rttSamples = [...rttSamples.slice(-(MAX_RTT_SAMPLES - 1)), rtt]
+              emitHealth()
+            }
+          }
+          return
+        }
         const event = message as Partial<SignalingEvent>
 
         if (event.type === 'welcome') {
@@ -194,6 +283,9 @@ export function openSignaling(
           joined = true
           clearWelcomeTimer()
           reconnectAttempt = 0
+          pendingPing = null
+          const wasReconnecting = connectionState !== 'connected'
+          connectionState = 'connected'
           startHeartbeat()
           if (!settled) {
             settled = true
@@ -202,6 +294,7 @@ export function openSignaling(
           }
           flushQueue()
           dispatch(event as SignalingEvent)
+          if (wasReconnecting) emitHealth()
           return
         }
         dispatch(event as SignalingEvent)
@@ -258,6 +351,13 @@ export function openSignaling(
       onClose(callback) {
         closeHandlers.add(callback)
         return () => { closeHandlers.delete(callback) }
+      },
+      getHealth() {
+        return snapshotHealth()
+      },
+      onHealthChange(callback) {
+        healthHandlers.add(callback)
+        return () => { healthHandlers.delete(callback) }
       },
       requestMeta(timeoutMs = META_TIMEOUT_MS) {
         return new Promise<Record<string, unknown> | null>((resolveMeta) => {

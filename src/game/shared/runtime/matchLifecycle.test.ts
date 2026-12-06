@@ -9,16 +9,15 @@ describe('matchLifecycle', () => {
       state: {
         result: { value: { draw: true } },
         matchFinished: { value: false },
-        round: { value: 1 },
+        round: { value: 8 },
         dealer: { value: 0 },
         honba: { value: 0 },
-        matchType: { value: 'east' },
         phase: { value: 'settled' },
         winEffect: { value: null },
         winPresentation: { value: null },
         revealHands: { value: true },
         winningPlayerIndex: { value: -1 },
-        players: [{}, {}, {}, {}],
+        players: [{ score: -100 }, {}, {}, {}],
       } as never,
       clearTimers: vi.fn(),
       startGame,
@@ -34,7 +33,7 @@ describe('matchLifecycle', () => {
     expect(startGame).toHaveBeenCalledWith(undefined, opening)
   })
 
-  it('finishMatch 主动结束对局并清理定时器，大厅阶段不触发终局', () => {
+  it('finishMatch 主动结束对局并清理定时器，只有结算阶段可以结束', () => {
     const clearTimers = vi.fn()
     const state = {
       result: { value: { draw: true } },
@@ -42,7 +41,6 @@ describe('matchLifecycle', () => {
       round: { value: 3 },
       dealer: { value: 2 },
       honba: { value: 0 },
-      matchType: { value: 'east' },
       phase: { value: 'settled' },
       winEffect: { value: null },
       winPresentation: { value: null },
@@ -56,6 +54,12 @@ describe('matchLifecycle', () => {
       startGame: vi.fn(),
     })
 
+    state.phase.value = 'thinking'
+    lifecycle.finishMatch()
+    expect(state.matchFinished.value).toBe(false)
+    expect(clearTimers).not.toHaveBeenCalled()
+
+    state.phase.value = 'settled'
     lifecycle.finishMatch()
 
     expect(clearTimers).toHaveBeenCalledTimes(1)

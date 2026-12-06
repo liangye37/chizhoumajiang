@@ -8,7 +8,7 @@ import ReplayEventLog from './ReplayEventLog.vue'
 import ReplayInfoBoard from './ReplayInfoBoard.vue'
 import ReplayTimeline from './ReplayTimeline.vue'
 import { useReplayPlayer } from '../../game/replay/useReplayPlayer'
-import { formatDelta, formatRank, replayWinLabel } from '../../game/replay/format'
+import { formatDelta, formatRank, MATCH_NAME_LABELS, replayWinLabel, roundLabelFor } from '../../game/replay/format'
 import { defaultAvatarForSeat } from '../../game/core/presentation/avatar'
 import { displayImageSrc } from '../../game/core/presentation/imagePreload'
 import { themePresentationByName, themePresentationCssVariables } from '../../theme/themePresentation'
@@ -77,7 +77,7 @@ const resultBanner = computed(() => {
   const activeRound = round.value
   if (!current?.settled || !activeRound?.final) return ''
   const final = activeRound.final
-  const head = `${activeRound.roundLabel} · `
+  const head = `${roundLabelFor(activeRound.round)} · `
 
   if (final.draw) return `${head}荒庄`
   // 一局可能没有单一赢家（如流局或多名玩家胡牌）：只报「本局结束」，各家成绩由结算帧分数与牌谱体现。
@@ -167,8 +167,8 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKeydown); compac
         <svg class="replay-back-short" viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5.5-6.5 6.5 6.5 6.5" /></svg>
       </button>
       <div class="replay-title">
-        <strong><span class="replay-game-name">{{ match.rulesetName }} · </span>{{ round?.roundLabel ?? '对局' }}<span class="replay-title-suffix">回放</span></strong>
-        <span class="replay-subtitle">{{ match.matchName }}<span class="replay-title-rank"> · {{ match.status === 'finished' ? formatRank(match.myRank) : '未完成' }}</span></span>
+        <strong><span class="replay-game-name">{{ match.rulesetName }} · </span>{{ round ? roundLabelFor(round.round) : '对局' }}<span class="replay-title-suffix">回放</span></strong>
+        <span class="replay-subtitle">{{ MATCH_NAME_LABELS[match.matchType] }}<span class="replay-title-rank"> · {{ match.status === 'finished' ? formatRank(match.myRank) : '未完成' }}</span></span>
       </div>
       <div class="replay-view-mode">
         <ReplayEventLog v-model:open="logOpen" :compact="compact"

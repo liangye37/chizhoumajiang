@@ -1030,6 +1030,11 @@ describe('startHostGame 无头权威', () => {
     })
     await vi.advanceTimersByTimeAsync(1000)
 
+    const game = runner.game as ReturnType<typeof useLotusGame>
+    game.debugPreviewDraw()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(runner.game.phase.value).toBe('settled')
+
     room.sent.splice(0)
     localSnapshots.splice(0)
     runner.game.finishMatch()

@@ -1,4 +1,4 @@
-// 公网 selfHost + TURN 完整回归：2 真人 + 2 AI，连续打完两个莲花麻将东风场。
+// 自托管联机回归：2 真人 + 2 AI，续局后由房主结束，并重复开场验证。
 //
 // 两个真实浏览器 context 分别扮演房主和客人；引擎会为空余的 seat 2/3 自动补 AI。
 // 房主由页面内自动点击器驱动，客人使用 ?auto=1 的真实远端动作协议。每局结算时
@@ -9,13 +9,14 @@ import { selfHostEnvironment, selfHostEnvironmentHint } from './fixtures/selfhos
 const { signalingUrl: SIGNALING, turnUrl: TURN, configured: HAS_SELF_HOST_ENV } = selfHostEnvironment
 const USE_LOCAL_MOCK = process.env.E2E_LOCAL_MOCK === '1'
 const USE_LOCAL_SIGNALING = process.env.E2E_LOCAL_SIGNALING === '1'
+const BASE = `http://127.0.0.1:${process.env.E2E_PORT || 4173}/`
 const APP = USE_LOCAL_MOCK
-  ? 'http://127.0.0.1:5173/?mockPeer=e2e-host'
+  ? `${BASE}?mockPeer=e2e-host&manualContinue=1`
   : USE_LOCAL_SIGNALING
-  ? 'http://127.0.0.1:5173/?selfHost=ws://127.0.0.1:8787'
-  : `http://127.0.0.1:5173/?selfHost=${SIGNALING}&turn=${TURN}`
+  ? `${BASE}?selfHost=ws://127.0.0.1:8787/signal&manualContinue=1`
+  : `${BASE}?selfHost=${SIGNALING}&turn=${TURN}&manualContinue=1`
 const APP_AUTO = USE_LOCAL_MOCK
-  ? 'http://127.0.0.1:5173/?mockPeer=e2e-client&auto=1'
+  ? `${BASE}?mockPeer=e2e-client&auto=1&manualContinue=1`
   : `${APP}&auto=1`
 const USE_HOST_LLM = process.env.E2E_HOST_LLM === '1'
 const MATCH_COUNT = Number(process.env.E2E_MATCH_COUNT || '2')
@@ -71,7 +72,7 @@ async function installHostAutoPlayer(page: Page) {
 }
 
 async function clickContinueIfAvailable(page: Page) {
-  const button = page.locator('.round-settlement .result-actions button').filter({ hasText: /^(继续|查看最终排名)/ })
+  const button = page.locator('.round-settlement').getByRole('button', { name: '继续', exact: true })
   if (await button.count() === 0) return
   if (await button.first().isVisible().catch(() => false) && await button.first().isEnabled().catch(() => false)) {
     // 结算层可能在检查可点击性后立刻切到 opening；这里不能沿用 30s 默认
@@ -105,7 +106,7 @@ async function diagnosticError(host: Page, client: Page, consoleLogs: string[][]
   return new Error(`${message}\nhost=${JSON.stringify(hostState)}\nclient=${JSON.stringify(clientState)}\nlogs=${JSON.stringify(tails)}`)
 }
 
-async function runEastMatch(options: {
+async function runUnlimitedMatch(options: {
   host: Page
   client: Page
   matchIndex: number
@@ -119,10 +120,6 @@ async function runEastMatch(options: {
 
   await enterRemoteLobby(host, `房主-${suffix}`, APP)
   await host.getByRole('button', { name: '创建房间' }).click()
-  await host.locator('.game-settings button', { hasText: '玩法' }).click()
-  await host.getByRole('button', { name: /池州麻将/ }).click()
-  await host.getByRole('button', { name: '确定' }).click()
-  await host.getByRole('button', { name: '确认创建' }).click()
   await acceptDisclaimerIfShown(host)
   await host.locator('.room-code strong').waitFor({ timeout: 30_000 })
   const roomCode = (await host.locator('.room-code strong').innerText()).trim()
@@ -130,7 +127,7 @@ async function runEastMatch(options: {
 
   await enterRemoteLobby(client, `客人-${suffix}`, APP_AUTO)
   await client.getByRole('button', { name: '加入房间' }).click()
-  await client.getByPlaceholder('输入 6 位房间码').fill(roomCode)
+  await client.getByPlaceholder('输入 4 位数字房间码').fill(roomCode)
   await client.getByRole('button', { name: '确认加入' }).click()
   await acceptDisclaimerIfShown(client)
 
@@ -170,11 +167,12 @@ async function runEastMatch(options: {
   }
   await installHostAutoPlayer(host)
 
-  const observedHost: string[] = []
-  const observedClient: string[] = []
-  const markers = ['东1局', '东2局', '东3局', '东4局']
-  // 整个东风场允许因连庄增加手数；用户验收门限是每一手（round + honba）
-  // 不得超过 6 分钟。总窗口只防止测试进程无限运行。
+  for (const page of [host, client]) {
+    await expect(page.locator('.round-info')).toHaveText(/第\s*1\s*局/)
+  }
+
+  const observedHands = new Set<string>()
+  // 验收至少两手，连庄也计为新一手。每手到结算最多允许 6 分钟。
   const deadline = startedAt + 3_600_000
   let activeHand = ''
   let activeHandStartedAt = startedAt
@@ -202,7 +200,7 @@ async function runEastMatch(options: {
       .split('\n')
       .filter((line) => !/查看牌桌|继续(?:\s*\(\d+\))?|等待其他玩家|已确认/.test(line))
       .join('\n')
-    const roundToken = (value: string) => value.match(/东[1-4]局/)?.[0] ?? ''
+    const roundToken = (value: string) => value.match(/第\s*(\d+)\s*局/)?.[1] ?? ''
     // 客人只消费房主权威快照，以它的 round-info 作为手牌计时键；本场修复后
     // 房主自视也应很快收敛到同一个 `(round, honba)`。
     const clientHand = labels[1]
@@ -222,6 +220,7 @@ async function runEastMatch(options: {
         }
       }
       activeHand = clientHand
+      observedHands.add(clientHand)
       activeHandObservedAt = Date.now()
       // 引擎可能先把 round-info 更新成下一手，上一手结算层随后才退场。
       // 必须等旧结算真正消失再为新手起表，否则会把旧层误认成新手“0秒结算”。
@@ -271,12 +270,14 @@ async function runEastMatch(options: {
       throw await diagnosticError(host, client, consoleLogs,
         `第 ${matchIndex} 场 ${activeHand} 结算确认后 180 秒仍未推进`)
     }
-    for (const marker of markers) {
-      if (labels[0].includes(marker) && !observedHost.includes(marker)) observedHost.push(marker)
-      if (labels[1].includes(marker) && !observedClient.includes(marker)) observedClient.push(marker)
-    }
     openingSeen[0] = openingSeen[0] || await host.locator('.opening-overlay').count() > 0
     openingSeen[1] = openingSeen[1] || await client.locator('.opening-overlay').count() > 0
+
+    if (observedHands.size >= 2 && settledHand === activeHand && settlements.every(Boolean) && labels[0] === labels[1]) {
+      await expect(client.getByRole('button', { name: '结束本场' })).toHaveCount(0)
+      await host.getByRole('button', { name: '结束本场', exact: true }).click()
+      break
+    }
 
     await clickContinueIfAvailable(host)
     await clickContinueIfAvailable(client)
@@ -290,21 +291,14 @@ async function runEastMatch(options: {
         `第 ${matchIndex} 场出现自动重进/房主失联：${newFaults.join(' | ')}`)
     }
 
-    const finals = await Promise.all([
-      host.locator('.final-backdrop').count(),
-      client.locator('.final-backdrop').count(),
-    ])
-    if (finals.every((count) => count > 0)) break
-
     if (Date.now() - lastProgressAt >= 30_000) {
       lastProgressAt = Date.now()
-      console.log(`[2H2AI][第${matchIndex}场][${Math.floor((Date.now() - startedAt) / 1000)}s] host=${labels[0]} client=${labels[1]} observed=${observedHost.join('→')}`)
+      console.log(`[2H2AI][第${matchIndex}场][${Math.floor((Date.now() - startedAt) / 1000)}s] host=${labels[0]} client=${labels[1]} observed=${[...observedHands].join('→')}`)
     }
     await host.waitForTimeout(500)
   }
 
-  expect(observedHost, `第 ${matchIndex} 场房主轮次不完整`).toEqual(markers)
-  expect(observedClient, `第 ${matchIndex} 场客人轮次不完整`).toEqual(markers)
+  expect(observedHands.size, `第 ${matchIndex} 场至少应有两手`).toBeGreaterThanOrEqual(2)
   expect(openingSeen, `第 ${matchIndex} 场双方均应观察到开局动画`).toEqual([true, true])
   await expect(host.locator('.final-backdrop')).toBeVisible({ timeout: 120_000 })
   await expect(client.locator('.final-backdrop')).toBeVisible({ timeout: 120_000 })
@@ -335,14 +329,14 @@ async function runEastMatch(options: {
     expect(fakeLlmStats?.tts ?? 0, '双方应为 LLM 吐槽请求 TTS').toBeGreaterThan(0)
   }
 
-  console.log(`[2H2AI] 第 ${matchIndex} 个东风场通过，房间 ${roomCode}，耗时 ${Math.round((Date.now() - startedAt) / 1000)}s`)
+  console.log(`[2H2AI] 第 ${matchIndex} 场无限局通过，房间 ${roomCode}，耗时 ${Math.round((Date.now() - startedAt) / 1000)}s`)
   return roomCode
 }
 
-test('2 真人 + 2 AI 连续打完莲花麻将东风场', async ({ browser }, testInfo) => {
+test('2 真人 + 2 AI 连续验证续局与房主主动结束', async ({ browser }, testInfo) => {
   const rooms: string[] = []
   for (let matchIndex = 1; matchIndex <= MATCH_COUNT; matchIndex += 1) {
-    // 每个东风场使用全新 context：避免长时间 WebGL/SwiftShader 资源占用影响
+    // 每场对局使用全新 context：避免长时间 WebGL/SwiftShader 资源占用影响
     // 上一场终局后的指针点击，也确保两场是两个真正独立的房间/会话。
     const contexts = USE_LOCAL_MOCK
       ? [await browser.newContext({ viewport: { width: 1280, height: 720 } })]
@@ -409,7 +403,7 @@ test('2 真人 + 2 AI 连续打完莲花麻将东风场', async ({ browser }, te
       })
     })
     try {
-      rooms.push(await runEastMatch({ host: pages[0], client: pages[1], matchIndex, consoleLogs, testInfo, fakeLlmStats }))
+      rooms.push(await runUnlimitedMatch({ host: pages[0], client: pages[1], matchIndex, consoleLogs, testInfo, fakeLlmStats }))
       expect(pageErrors[0], `第 ${matchIndex} 场房主出现未捕获异常`).toEqual([])
       expect(pageErrors[1], `第 ${matchIndex} 场客人出现未捕获异常`).toEqual([])
     } catch (error) {
@@ -419,6 +413,6 @@ test('2 真人 + 2 AI 连续打完莲花麻将东风场', async ({ browser }, te
       await Promise.all(contexts.map((context) => context.close()))
     }
   }
-  expect(new Set(rooms).size, '每个东风场应使用独立房间').toBe(MATCH_COUNT)
-  console.log(`[2H2AI] ${MATCH_COUNT} 个东风场完整通过：${rooms.join(' → ')}`)
+  expect(new Set(rooms).size, '每场对局应使用独立房间').toBe(MATCH_COUNT)
+  console.log(`[2H2AI] ${MATCH_COUNT} 场无限局完整通过：${rooms.join(' → ')}`)
 })

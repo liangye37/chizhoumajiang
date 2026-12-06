@@ -153,7 +153,7 @@ export function createOpeningTimeline({
    * 当前开局动画的目标手（round_start 的轮次）。reconciler 判断「未来轮次
    * 快照」时必须与动画目标手比较，而不是与滞后的 state.round 比较——动画
    * gate 等待期间 state.round 仍是上一手，同手 opening 快照会被误判成未来轮
-   * 并取消刚启动的开局动画（自动确认路径东2局无动画）。
+   * 并取消刚启动的开局动画（自动确认路径第2局无动画）。
    */
   function getTargetHand(): { round: number; honba: number } | null {
     return startMessage ? { round: startMessage.round, honba: startMessage.honba } : null
@@ -183,7 +183,7 @@ export function createOpeningTimeline({
     // 动画运行中）会在同一次 apply 里把快照喂给 gate。若在这里先 capture，
     // openingSnapshot 被提前置位 → isWaitingForSnapshot() 变为 false →
     // reconciler 的「未来轮快照」分支会误判成「动画未在等快照」而取消动画并
-    // applyNow 直接落地（自动确认路径的东2局无开局动画）。只在动画未启动时
+    // applyNow 直接落地（自动确认路径的第2局无开局动画）。只在动画未启动时
     // 暂存，等 round_start 到达后由 opening.start 使用。
     if (snapshot.round >= state.round.value) primedSnapshot = snapshot
   }

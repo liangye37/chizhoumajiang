@@ -264,7 +264,7 @@ export function createRemoteMatchLifecycle({
     settlement.reset()
     requests.reset()
     // 新一场的轮次/本场/庄家边界：上一场结束时 state.round/honba 仍是末局值
-    // （如东4局·2本场）。不重置的话，同一房间再次开局时新一局的 round=1 消息
+    // （如第4局·2本场）。不重置的话，同一房间再次开局时新一局的 round=1 消息
     // 会被「旧轮次」门禁全部丢弃（round_shuffle_start / round_start /
     // state_snapshot），客户端永远停在大厅而房主已进入新对局（第二场开局失败）。
     // 新房主引擎的 authorityEpoch 变化会在首个 round_start 处重置 startedHand/

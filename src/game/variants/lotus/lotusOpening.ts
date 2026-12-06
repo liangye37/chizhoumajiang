@@ -1,7 +1,7 @@
 // 「莲花麻将」开局时间线：两次掷骰 → 翻精（亮指示牌）→ 发牌 → 天胡判定。
 import type { MatchType, TileType } from '../../core/contracts/types'
 import { sortTilesWithJokers, tileName } from '../../core/rules/tiles'
-import { MATCH_HANDS } from '../../core/local/localGameConfig'
+import { MATCH_NAMES } from '../../core/local/localGameConfig'
 import { dealInitialHands, resetLocalPlayers, type PlayerSeed } from '../../shared/runtime/localOpening'
 import { LOTUS_RULESET } from './lotusRules'
 import type { RuleSet } from '../../core/rules/ruleset'
@@ -91,7 +91,7 @@ export function createLotusOpening(options: LotusOpeningOptions) {
     scores?: readonly number[]
   } = {}) {
     options.clearTimers()
-    if (mode && MATCH_HANDS[mode]) {
+    if (mode && Object.hasOwn(MATCH_NAMES, mode)) {
       state.matchType.value = mode
       state.round.value = 1
       state.dealer.value = 0

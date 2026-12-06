@@ -70,7 +70,7 @@ test('对局中刷新一个客户端：恢复座位、牌桌继续、无 AI 夺�
       const client = pages[i]
       await enterRemoteLobby(client, `玩家${i}`)
       await client.getByRole('button', { name: '加入房间' }).click()
-      await client.getByPlaceholder('输入 6 位房间码').fill(roomCode)
+      await client.getByPlaceholder('输入 4 位数字房间码').fill(roomCode)
       await client.getByRole('button', { name: '确认加入' }).click()
       await acceptDisclaimerIfShown(client)
     }

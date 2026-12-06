@@ -33,12 +33,12 @@ export function quickChatPhrase(id: unknown) {
 }
 
 export const TABLE_EMOTES = [
-  { id: 'tomato', label: '番茄', image: 'tomato.png' },
-  { id: 'egg', label: '鸡蛋', image: 'egg.png' },
-  { id: 'pan', label: '平底锅', image: 'pan.png' },
-  { id: 'banana', label: '香蕉皮', image: 'banana-peel.png' },
-  { id: 'kiss', label: '亲吻', image: 'kiss.png' },
-  { id: 'like', label: '点赞', image: 'like.png' },
+  { id: 'tomato', label: '番茄', image: 'tomato.webp' },
+  { id: 'egg', label: '鸡蛋', image: 'egg.webp' },
+  { id: 'pan', label: '平底锅', image: 'pan.webp' },
+  { id: 'banana', label: '香蕉皮', image: 'banana-peel.webp' },
+  { id: 'kiss', label: '亲吻', image: 'kiss.webp' },
+  { id: 'like', label: '点赞', image: 'like.webp' },
 ] as const
 
 export type TableEmote = (typeof TABLE_EMOTES)[number]

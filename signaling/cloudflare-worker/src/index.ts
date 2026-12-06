@@ -1,5 +1,5 @@
 // Cloudflare Workers + Durable Objects 房间 WebSocket 转发服务
-// 免费额度即可承载好友日常联机：每个 6 位房间码独占一个 Durable Object，
+// 免费额度即可承载好友日常联机：每个 4 位数字房间码独占一个 Durable Object，
 // 协议与 scripts/lan-server.mjs 完全一致（welcome 带 relay: true，直接转发业务消息，
 // 无需 WebRTC 打洞或 TURN，安卓/iOS/PC 浏览器及微信内均可直连）。
 

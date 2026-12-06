@@ -1,6 +1,6 @@
-# TURN 探测与自托管测试的环境配置
+# 自托管 E2E 测试环境配置
 
-探测脚本和公网 selfHost 测试只从进程环境读取 TURN 凭据，没有内置账号、密码或服务器地址。
+公网 selfHost 测试只从进程环境读取测试信令与 TURN 凭据，没有内置账号、密码或服务器地址。
 
 | 变量 | 用途 |
 | --- | --- |
@@ -19,17 +19,13 @@ $env:TURN_USERNAME = '<your-turn-username>'
 $env:TURN_PASSWORD = '<your-private-turn-password>'
 $env:E2E_SIGNALING_URL = 'wss://signaling.example.invalid'
 
-node scripts/probe-turn.mjs
-python scripts/probe_turn_fixed.py
-
 # 前端 dev 已在 5173 运行时：
 $env:E2E_SKIP_WEBSERVER = '1'
 $env:E2E_SELFHOST = '1'
 pnpm exec playwright test tests/e2e/selfhost-relay-switch.spec.ts
 ```
 
-`probe-turn.mjs` 分别检查 UDP/TCP TURN，`probe_turn_fixed.py` 通过 TCP 检查 TURN Allocate 认证。
-探测脚本缺少必填变量或端口无效时会在连接前退出，错误只包含变量名，不包含凭据值。
+缺少必填变量或端口无效时会在连接前退出，错误只包含变量名，不包含凭据值。
 
 以下测试共用相同环境变量，缺少配置时明确跳过：
 

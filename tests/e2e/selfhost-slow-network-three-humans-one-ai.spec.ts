@@ -70,7 +70,7 @@ test('3 真人 + 1 AI：慢速客端恢复网络后牌山和牌桌保持完整',
     for (const [index, client] of [client1, slowClient].entries()) {
       await enterRemoteLobby(client, `慢网客人${index + 1}-${suffix}`)
       await client.getByRole('button', { name: '加入房间' }).click()
-      await client.getByPlaceholder('输入 6 位房间码').fill(roomCode)
+      await client.getByPlaceholder('输入 4 位数字房间码').fill(roomCode)
       await client.getByRole('button', { name: '确认加入' }).click()
       await acceptDisclaimerIfShown(client)
     }

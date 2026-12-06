@@ -1,7 +1,14 @@
+import { TABLE_THEME_PREFERENCE_STORAGE_KEY } from '../components/table/three/tableThemePreference'
+import { isTableThemeName, type TableThemeName } from '../theme/themeIdentity'
+
+export type GameAssetGroup = 'core' | 'lobbyHero' | 'llmShared' | 'llmTable' | 'llmAnime'
+
 export interface GameAsset {
   path: string
   size: number
   revision: string
+  group?: GameAssetGroup
+  theme?: string
 }
 
 export interface AssetProgress {
@@ -10,52 +17,154 @@ export interface AssetProgress {
   complete: boolean
 }
 
-const base = new URL(import.meta.env.BASE_URL, document.baseURI)
+export type AssetDemand =
+  | { kind: 'core' }
+  | { kind: 'theme'; name: TableThemeName }
+  | { kind: 'llmAI' }
+
+export interface GameAssetLoader {
+  ensureAssets(demands: readonly AssetDemand[], report?: (progress: AssetProgress) => void): Promise<void>
+  pruneObsolete(): Promise<void>
+}
+
+interface StorageReader {
+  getItem(key: string): string | null
+}
+
+const LLM_SETTINGS_STORAGE_KEY = 'llm.providers'
 const revisionHeader = 'x-game-asset-revision'
 
-/** Native image, media, module and worker requests can all reuse the same stored bytes. */
-async function openGameCache(): Promise<Cache | undefined> {
-  if (!import.meta.env.PROD || !('serviceWorker' in navigator) || !window.isSecureContext) return
-  const script = new URL('game-assets-sw.js', base).href
-  async function connect() {
-    const workers = navigator.serviceWorker
-    const previous = await workers.getRegistration(base.href)
-    const existing = previous?.installing ?? previous?.waiting ?? previous?.active
-    if (existing && existing.scriptURL !== script) return
-    await workers.register(script, { scope: base.href })
-    await workers.ready
-    if (workers.controller?.scriptURL !== script) {
-      await new Promise<void>(resolve => {
-        const finish = () => {
-          window.clearTimeout(timer)
-          workers.removeEventListener('controllerchange', finish)
-          resolve()
-        }
-        const timer = window.setTimeout(finish, 2500)
-        workers.addEventListener('controllerchange', finish)
-      })
-    }
-    if (workers.controller?.scriptURL === script) return caches.open('mahjong-game-assets:' + base.href)
+function assetBase(): URL {
+  if (typeof document !== 'undefined') {
+    return new URL(import.meta.env.BASE_URL, document.baseURI)
   }
-  // Embedded browsers can restrict registration or storage. Their HTTP cache still works.
-  let timer: number
+  return new URL('http://localhost/')
+}
+
+function isLlmEnabledInStorage(storage?: StorageReader | null): boolean {
+  if (!storage) return false
   try {
-    return await Promise.race([connect(), new Promise<undefined>(resolve => {
-      timer = window.setTimeout(resolve, 4000)
-    })])
+    const raw = storage.getItem(LLM_SETTINGS_STORAGE_KEY)
+    if (!raw) return false
+    const parsed = JSON.parse(raw) as { enabled?: unknown }
+    return parsed?.enabled === true
+  } catch {
+    return false
+  }
+}
+
+/** 仅按 URL / 本地主题偏好 / LLM 开关推导首屏必选资源需求，不引入完整业务模块。 */
+export function resolveInitialStartupDemands(
+  search: string = typeof window === 'undefined' ? '' : window.location.search,
+  storage?: StorageReader | null,
+): AssetDemand[] {
+  const urlTheme = new URLSearchParams(search).get('theme')
+  let initialTheme: TableThemeName = 'jade'
+  let explicit = false
+
+  if (urlTheme != null) {
+    initialTheme = isTableThemeName(urlTheme) ? urlTheme : 'jade'
+    explicit = true
+  } else if (storage) {
+    try {
+      const stored = storage.getItem(TABLE_THEME_PREFERENCE_STORAGE_KEY)
+      if (stored != null) {
+        initialTheme = isTableThemeName(stored) ? stored : 'jade'
+        explicit = true
+      }
+    } catch { /* 存储不可用时回退默认主题 */ }
+  }
+
+  if (!explicit && isLlmEnabledInStorage(storage)) {
+    initialTheme = 'llm'
+  }
+
+  return [{ kind: 'core' }, { kind: 'theme', name: initialTheme }]
+}
+
+/** 根据需求集合从完整清单中筛选需要下载的资源（去重并保持清单顺序）。 */
+export function resolveDemandedAssets(
+  manifest: readonly GameAsset[],
+  demands: readonly AssetDemand[],
+): GameAsset[] {
+  let needCore = false
+  let needLlmShared = false
+  let needLlmTable = false
+  let needLlmAnime = false
+  const heroThemes = new Set<string>()
+
+  for (const demand of demands) {
+    if (demand.kind === 'core') {
+      needCore = true
+    } else if (demand.kind === 'llmAI') {
+      needLlmShared = true
+    } else if (demand.kind === 'theme') {
+      heroThemes.add(demand.name)
+      if (demand.name === 'llm') {
+        needLlmShared = true
+        needLlmTable = true
+      } else if (demand.name === 'llmAnime') {
+        needLlmShared = true
+        needLlmAnime = true
+      }
+    }
+  }
+
+  const seen = new Set<string>()
+  const selected: GameAsset[] = []
+  for (const asset of manifest) {
+    if (seen.has(asset.path)) continue
+    const group = asset.group ?? 'core'
+    const matched =
+      (group === 'core' && needCore)
+      || (group === 'lobbyHero' && Boolean(asset.theme && heroThemes.has(asset.theme)))
+      || (group === 'llmShared' && needLlmShared)
+      || (group === 'llmTable' && needLlmTable)
+      || (group === 'llmAnime' && needLlmAnime)
+    if (matched) {
+      seen.add(asset.path)
+      selected.push(asset)
+    }
+  }
+  return selected
+}
+
+/** 并行注册 SW（不阻塞首屏下载），并直接打开同名 CacheStorage。 */
+function registerGameServiceWorker(base: URL): Promise<ServiceWorkerRegistration | undefined> {
+  if (!import.meta.env.PROD || typeof navigator === 'undefined' || !('serviceWorker' in navigator) || !window.isSecureContext) {
+    return Promise.resolve(undefined)
+  }
+  const script = new URL('game-assets-sw.js', base).href
+  return (async () => {
+    try {
+      const workers = navigator.serviceWorker
+      const previous = await workers.getRegistration(base.href)
+      const existing = previous?.installing ?? previous?.waiting ?? previous?.active
+      if (existing && existing.scriptURL !== script) return undefined
+      return await workers.register(script, { scope: base.href })
+    } catch {
+      return undefined
+    }
+  })()
+}
+
+async function openGameCacheDirect(base: URL): Promise<Cache | undefined> {
+  if (!import.meta.env.PROD || typeof caches === 'undefined' || typeof window === 'undefined' || !window.isSecureContext) {
+    return undefined
+  }
+  try {
+    return await caches.open('mahjong-game-assets:' + base.href)
   } catch {
     return undefined
-  } finally {
-    window.clearTimeout(timer)
   }
 }
 
 async function readAsset(asset: GameAsset, url: string, reload: boolean, report: (size: number) => void) {
   const controller = new AbortController()
-  let timeout: number
+  let timeout: ReturnType<typeof setTimeout>
   const resetTimeout = () => {
-    window.clearTimeout(timeout)
-    timeout = window.setTimeout(() => controller.abort(), 20_000)
+    clearTimeout(timeout)
+    timeout = setTimeout(() => controller.abort(), 20_000)
   }
   resetTimeout()
   try {
@@ -86,80 +195,197 @@ async function readAsset(asset: GameAsset, url: string, reload: boolean, report:
     }
     return blob
   } finally {
-    window.clearTimeout(timeout)
+    clearTimeout(timeout)
     controller.abort()
   }
 }
 
-export function createGamePreloader(assets: GameAsset[], report: (progress: AssetProgress) => void) {
-  const totalBytes = assets.reduce((sum, asset) => sum + asset.size, 0)
+export function createGameAssetLoader(
+  manifest: readonly GameAsset[],
+  options: {
+    base?: URL
+    openCache?: () => Promise<Cache | undefined>
+    registerSw?: () => Promise<ServiceWorkerRegistration | undefined>
+  } = {},
+): GameAssetLoader {
+  const base = options.base ?? assetBase()
+  const swRegistrationPromise = (options.registerSw ?? (() => registerGameServiceWorker(base)))()
   const ready = new Set<string>()
-  let readyBytes = 0
+  const progressByPath = new Map<string, number>()
+  const inFlight = new Map<string, Promise<void>>()
+  const listeners = new Set<() => void>()
   let cache: Cache | undefined
   let stored = new Map<string, Request>()
-  let initialized = false
-  const notify = () => report({ readyBytes, totalBytes, complete: ready.size === assets.length })
+  let initPromise: Promise<void> | null = null
 
-  return async function preload() {
-    if (!initialized) {
-      cache = await openGameCache()
+  function emitProgress() {
+    listeners.forEach((fn) => fn())
+  }
+
+  function ensureInitialized(): Promise<void> {
+    if (initPromise) return initPromise
+    initPromise = (async () => {
+      cache = await (options.openCache ?? (() => openGameCacheDirect(base)))()
       try {
         if (cache) stored = new Map((await cache.keys()).map(key => [key.url, key]))
-      } catch { cache = undefined }
+      } catch {
+        cache = undefined
+      }
       const stale: Request[] = []
-      for (const asset of assets) {
-        const key = stored.get(new URL(asset.path, base).href)
+      for (const asset of manifest) {
+        const url = new URL(asset.path, base).href
+        const key = stored.get(url)
         if (key?.headers.get(revisionHeader) === asset.revision) {
           ready.add(asset.path)
-          readyBytes += asset.size
-        } else if (key) stale.push(key)
+          progressByPath.set(asset.path, asset.size)
+        } else if (key) {
+          stale.push(key)
+        }
       }
       // Drop changed bytes before downloading so even a subsequent quota failure
       // cannot leave the worker serving an older response for the same public URL.
-      if (cache) await Promise.all(stale.map(key => cache.delete(key)))
-      initialized = true
-    }
-    notify()
-    const pending = assets.filter(asset => !ready.has(asset.path))
-    let next = 0
-    let failure: Error | undefined
-    async function loadNext() {
-      while (!failure && next < pending.length) {
-        const asset = pending[next++]
-        const url = new URL(asset.path, base).href
-        let credited = 0
-        const credit = (size: number) => {
-          readyBytes += size - credited
-          credited = size
-          notify()
-        }
-        for (let attempt = 0; attempt < 2; attempt++) {
-          try {
-            const blob = await readAsset(asset, url, attempt > 0 || stored.has(url), credit)
-            if (cache) {
-              const key = new Request(url, { headers: { [revisionHeader]: asset.revision } })
-              try { await cache.put(key, new Response(blob)) }
-              catch { cache = undefined } // Storage quota or private mode; bytes are already fetched.
-            }
-            ready.add(asset.path)
-            notify()
-            break
-          } catch (error) {
-            credit(0)
-            if (attempt === 1) {
-              console.warn('游戏资源加载失败', asset.path, error)
-              failure ??= new Error(asset.path)
-            }
+      if (cache && stale.length) {
+        await Promise.all(stale.map(key => cache!.delete(key)))
+      }
+    })()
+    return initPromise
+  }
+
+  function loadSingleAsset(asset: GameAsset): Promise<void> {
+    if (ready.has(asset.path)) return Promise.resolve()
+    const key = `${asset.path}::${asset.revision}`
+    const existing = inFlight.get(key)
+    if (existing) return existing
+
+    const url = new URL(asset.path, base).href
+    const task = (async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const blob = await readAsset(asset, url, attempt > 0 || stored.has(url), (received) => {
+            progressByPath.set(asset.path, received)
+            emitProgress()
+          })
+          if (cache) {
+            const reqKey = new Request(url, { headers: { [revisionHeader]: asset.revision } })
+            try { await cache.put(reqKey, new Response(blob)) }
+            catch { cache = undefined } // Storage quota or private mode; bytes are already fetched.
+          }
+          ready.add(asset.path)
+          progressByPath.set(asset.path, asset.size)
+          emitProgress()
+          return
+        } catch (error) {
+          progressByPath.set(asset.path, 0)
+          emitProgress()
+          if (attempt === 1) {
+            console.warn('游戏资源加载失败', asset.path, error)
+            throw new Error(asset.path)
           }
         }
       }
+    })().finally(() => {
+      inFlight.delete(key)
+    })
+
+    inFlight.set(key, task)
+    return task
+  }
+
+  async function ensureAssets(
+    demands: readonly AssetDemand[],
+    report?: (progress: AssetProgress) => void,
+  ): Promise<void> {
+    await ensureInitialized()
+    const subset = resolveDemandedAssets(manifest, demands)
+    const totalBytes = subset.reduce((sum, asset) => sum + asset.size, 0)
+
+    const notify = () => {
+      if (!report) return
+      let readyBytes = 0
+      let completeCount = 0
+      for (const asset of subset) {
+        if (ready.has(asset.path)) {
+          readyBytes += asset.size
+          completeCount += 1
+        } else {
+          readyBytes += progressByPath.get(asset.path) ?? 0
+        }
+      }
+      report({
+        readyBytes,
+        totalBytes,
+        complete: completeCount === subset.length,
+      })
     }
-    await Promise.all(Array.from({ length: Math.min(6, pending.length) }, loadNext))
-    if (failure) throw failure
-    if (cache && stored.size) {
-      const current = new Set(assets.map(asset => new URL(asset.path, base).href))
-      const obsolete = [...stored.keys()].filter(url => !current.has(url))
-      if (obsolete.length) navigator.serviceWorker.controller?.postMessage({ type: 'prune-game-assets', obsolete })
+
+    if (subset.length === 0) {
+      notify()
+      return
+    }
+
+    listeners.add(notify)
+    notify()
+
+    const pending = subset.filter(asset => !ready.has(asset.path))
+    let next = 0
+    let failure: Error | undefined
+
+    async function worker() {
+      while (!failure && next < pending.length) {
+        const asset = pending[next++]
+        try {
+          await loadSingleAsset(asset)
+        } catch (error) {
+          failure ??= error instanceof Error ? error : new Error(asset.path)
+        }
+      }
+    }
+
+    try {
+      await Promise.all(Array.from({ length: Math.min(6, pending.length) }, worker))
+      notify()
+      if (failure) throw failure
+    } finally {
+      listeners.delete(notify)
     }
   }
+
+  async function pruneObsolete(): Promise<void> {
+    await ensureInitialized()
+    if (!cache || !stored.size) return
+    const current = new Set(manifest.map(asset => new URL(asset.path, base).href))
+    const obsolete = [...stored.keys()].filter(url => !current.has(url))
+    if (!obsolete.length) return
+    const registration = await swRegistrationPromise
+    const target = (typeof navigator !== 'undefined' ? navigator.serviceWorker?.controller : null)
+      ?? registration?.active
+    if (target) {
+      target.postMessage({ type: 'prune-game-assets', obsolete })
+    }
+  }
+
+  return { ensureAssets, pruneObsolete }
+}
+
+/** 兼容入口：单批次预加载传入的资源清单。 */
+export function createGamePreloader(assets: GameAsset[], report: (progress: AssetProgress) => void) {
+  const loader = createGameAssetLoader(assets)
+  return async function preload() {
+    await loader.ensureAssets([{ kind: 'core' }, { kind: 'theme', name: 'jade' }, { kind: 'theme', name: 'happyMahjong' }, { kind: 'theme', name: 'rosewood' }, { kind: 'theme', name: 'llm' }, { kind: 'theme', name: 'llmAnime' }], report)
+    void loader.pruneObsolete()
+  }
+}
+
+let activeLoader: GameAssetLoader | null = null
+
+export function registerGameAssetLoader(loader: GameAssetLoader): void {
+  activeLoader = loader
+}
+
+export function ensureGameAssetDemands(
+  demands: readonly AssetDemand[],
+  report?: (progress: AssetProgress) => void,
+): Promise<void> {
+  if (!activeLoader) return Promise.resolve()
+  return activeLoader.ensureAssets(demands, report)
 }

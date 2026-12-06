@@ -17,7 +17,7 @@ const standings = [0, 1, 2, 3].map(seat => ({
   hand: [], melds: [], discards: [], redCount: 0, drawnTileIndex: -1, playerIndex: seat, rank: seat + 1,
 })) satisfies Array<GamePlayer & { playerIndex: number; rank: number }>
 const result = ref<RoundResult | null>({
-  roundLabel: '东4局', winnerIndex: 0, winType: remote ? 'discard' : 'self-draw',
+  roundLabel: '第6局', winnerIndex: 0, winType: remote ? 'discard' : 'self-draw',
   details: [{ label: remote ? '平胡' : '中马', multiplier: 1 }],
   scoreChanges: standings.map((player, index) => ({ ...player, delta: index === 0 ? 300 : -100 })),
   ...(remote ? {} : { horses: ['m1', 'm2'] }),
@@ -37,10 +37,10 @@ createApp({
   render: () => h('main', { class: 'game-app', 'data-table-theme': themeName, style: themeStyle }, [
     h(SettlementOverlay, {
       result: result.value, resultVisible: resultVisible.value, matchFinished: matchFinished.value,
-      dealer: dealer.value, lastRound: true, waitingNextRound: false, continueCountdown: 0,
-      gameMode: remote ? 'remote' : 'local', matchName: '东风场', standings, playerId: '', themeName,
+      dealer: dealer.value, canFinishMatch: !remote, waitingNextRound: false, continueCountdown: 0,
+      gameMode: remote ? 'remote' : 'local', matchName: '无限局', standings, playerId: '', themeName,
       'onUpdate:resultVisible': visible => { resultVisible.value = visible },
-      onNextRound: finishMatch,
+      onFinishMatch: finishMatch,
     }),
   ]),
 }).mount('#app')

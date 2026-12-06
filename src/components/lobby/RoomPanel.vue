@@ -16,6 +16,8 @@ interface Props {
   copied: boolean
   leaving: boolean
   closing: boolean
+  signalQuality?: number
+  rttMs?: number | null
   ruleName: string
   /** 当前局域网访问地址（房主分享给同热点/Wi-Fi 朋友打开） */
   lanAddress?: string
@@ -87,7 +89,12 @@ function humanAt(seat: number): LobbySeat | undefined {
       <code>{{ lanAddress }}</code>
       <em>{{ addressCopied ? '已复制' : '复制' }}</em>
     </div>
-    <div class="room-game-config"><b>{{ ruleName }}</b></div>
+    <div class="room-game-config">
+      <b>{{ ruleName }}</b>
+      <span v-if="rttMs != null" class="room-latency" :data-signal-level="signalQuality ?? 3" :title="`当前联机延迟 ${rttMs}ms`">
+        <i class="room-latency-dot" aria-hidden="true"></i>{{ rttMs }}ms
+      </span>
+    </div>
     <div class="room-seats">
       <div
         v-for="seatIndex in 4"

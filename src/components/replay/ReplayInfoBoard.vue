@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 四家分数与名次默认收起，由顶栏按钮展开；局数、巡目与牌山余张保留在控制条中。
 import { computed, useId } from 'vue'
-import { formatTurn, rankTone } from '../../game/replay/format'
+import { formatTurn, rankTone, roundLabelFor } from '../../game/replay/format'
 import type { ReplayFrame } from '../../game/replay/projection'
 import type { ReplayMatch, ReplayRound } from '../../game/replay/types'
 
@@ -38,7 +38,7 @@ const standings = computed(() => {
     <div v-show="expanded" :id="panelId" class="replay-info-body" data-testid="replay-info-body">
       <button class="replay-info-close" aria-label="关闭分数" @click="expanded = false">×</button>
       <div class="replay-info-head">
-        <strong>{{ round?.roundLabel ?? '—' }}</strong>
+        <strong>{{ round ? roundLabelFor(round.round) : '—' }}</strong>
         <span>本场 {{ round?.honba ?? 0 }}</span>
         <span>余 {{ frame?.wallLeft ?? 0 }}</span>
         <span>{{ formatTurn(frame?.turn ?? 1) }}</span>

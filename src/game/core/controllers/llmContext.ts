@@ -16,7 +16,7 @@ export interface LlmContextMeta {
   peers: Array<{ discards: TileType[]; melds: Array<{ type: string; tile: TileType; tiles: TileType[] }> }>
   /** 本座位风（东/南/西/北，按庄家座位旋转） */
   seatWind: string
-  /** 场风（东风场恒为东；半庄场前 4 局东、后 4 局南） */
+  /** 场风（保留东风作为请求协议的默认值） */
   roundWind: string
   dealerIndex: number
   roundIndex: number
@@ -62,7 +62,7 @@ export function createLlmContextSource(state: LocalGameState, options: LlmContex
           melds: player.melds.map((meld) => ({ type: meld.type, tile: meld.tile, tiles: [...meld.tiles] })),
         })),
         seatWind: windForSeat(playerIndex, state.dealer.value),
-        roundWind: state.matchType.value === 'hanchan' && state.round.value > 4 ? '南' : '东',
+        roundWind: '东',
         dealerIndex: state.dealer.value,
         roundIndex: state.round.value,
         requestId: `${kind}-${playerIndex}-${requestSeq}`,

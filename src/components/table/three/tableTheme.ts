@@ -741,7 +741,7 @@ export const llmAnimeTheme: TableTheme = {
   tableFeltVariation: 8,
   // 外部动漫桌布：12 个 Q 版角色围边 + 中央留白（整张铺，不平铺）。优先于程序化绒面。
   tableSurfaceTexture: {
-    url: `${import.meta.env.BASE_URL}themes/llm-anime/v1/table-felt.png`,
+    url: `${import.meta.env.BASE_URL}themes/llm-anime/v1/table-felt.webp`,
     tint: 0xffffff,
   },
   tableGuide: {

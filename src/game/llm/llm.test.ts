@@ -1262,7 +1262,7 @@ describe('createLocalLlmControllers（§9.1/运行时工厂）', () => {
 
     const runtime = createLocalLlmControllers()
     expect(runtime.seeds[0]).toMatchObject({ characterId: 'claude', playerKind: 'llm' })
-    expect(runtime.seeds[0].avatar).toContain('img/llm/claude/llm-avatar-wenjian.png')
+    expect(runtime.seeds[0].avatar).toContain('img/llm/claude/llm-avatar-wenjian.webp')
   })
 })
 
@@ -1279,13 +1279,13 @@ describe('LLM 人设（persona）', () => {
     const preset = { id: 'p1', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', apiKey: 'sk', model: 'm', style: '稳健' as const, timeoutMs: 8000, nickname: '大肥鱼二号' }
     expect(effectiveNickname(preset)).toBe('大肥鱼二号')
     expect(displayNameOf('大肥鱼', '激进')).toBe('大肥鱼')
-    expect(avatarFor({ baseUrl: 'https://api.deepseek.com/v1' }, '激进')).toContain('img/llm/deepseek/llm-avatar-jijin.png')
-    expect(avatarFor({ baseUrl: 'https://api.moonshot.cn/v1' }, '话痨')).toContain('img/llm/kimi/llm-avatar-huayao.png')
-    expect(avatarFor({ baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1' }, '高冷')).toContain('img/llm/qwen/llm-avatar-gaoleng.png')
-    expect(avatarFor({ baseUrl: 'https://my.proxy.com/v1' }, '稳健')).toContain('img/llm/custom/llm-avatar-wenjian.png')
+    expect(avatarFor({ baseUrl: 'https://api.deepseek.com/v1' }, '激进')).toContain('img/llm/deepseek/llm-avatar-jijin.webp')
+    expect(avatarFor({ baseUrl: 'https://api.moonshot.cn/v1' }, '话痨')).toContain('img/llm/kimi/llm-avatar-huayao.webp')
+    expect(avatarFor({ baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1' }, '高冷')).toContain('img/llm/qwen/llm-avatar-gaoleng.webp')
+    expect(avatarFor({ baseUrl: 'https://my.proxy.com/v1' }, '稳健')).toContain('img/llm/custom/llm-avatar-wenjian.webp')
     expect(avatarFolderFor('https://open.bigmodel.cn/api/paas/v4')).toBe('glm')
-    expect(avatarFor({ baseUrl: 'https://open.bigmodel.cn/api/paas/v4' }, '稳健')).toContain('img/llm/glm/llm-avatar-wenjian.png')
-    expect(avatarFor({ baseUrl: 'https://api.anthropic.com/v1' }, '话痨')).toContain('img/llm/claude/llm-avatar-huayao.png')
+    expect(avatarFor({ baseUrl: 'https://open.bigmodel.cn/api/paas/v4' }, '稳健')).toContain('img/llm/glm/llm-avatar-wenjian.webp')
+    expect(avatarFor({ baseUrl: 'https://api.anthropic.com/v1' }, '话痨')).toContain('img/llm/claude/llm-avatar-huayao.webp')
     expect(defaultNicknameFor('https://api.anthropic.com/v1', 'Claude')).toBe('克劳德书姬')
   })
 
@@ -1296,7 +1296,7 @@ describe('LLM 人设（persona）', () => {
     expect(avatarFolderOf({ baseUrl: 'https://cdxai.cn/v1', avatarFolder: 'gpt' })).toBe('gpt')
     // 非法字符忽略 → 回退自动识别
     expect(avatarFolderOf({ baseUrl: 'https://cdxai.cn/v1', avatarFolder: '../x' })).toBe('custom')
-    expect(avatarFor({ baseUrl: 'https://cdxai.cn/v1', avatarFolder: 'kimi' }, '话痨')).toContain('img/llm/kimi/llm-avatar-huayao.png')
+    expect(avatarFor({ baseUrl: 'https://cdxai.cn/v1', avatarFolder: 'kimi' }, '话痨')).toContain('img/llm/kimi/llm-avatar-huayao.webp')
   })
 
   it('聚合中转站按完整模型 ID 识别角色，显式头像覆盖仍优先', () => {
@@ -1306,7 +1306,7 @@ describe('LLM 人设（persona）', () => {
       providerType: 'custom' as const,
     }
     expect(avatarFolderOf(preset)).toBe('claude')
-    expect(avatarFor(preset, '稳健')).toContain('img/llm/claude/llm-avatar-wenjian.png')
+    expect(avatarFor(preset, '稳健')).toContain('img/llm/claude/llm-avatar-wenjian.webp')
     expect(avatarFolderOf({ ...preset, avatarFolder: 'gpt' })).toBe('gpt')
   })
 })

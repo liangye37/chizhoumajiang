@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import MahjongTile from '../MahjongTile.vue'
-import PlayerSeat from '../PlayerSeat.vue'
+import PlayerSeat from './PlayerSeat.vue'
 import TableActionCue from './TableActionCue.vue'
 import TableControlIcon from './TableControlIcon.vue'
 import TableInteractionControls from './TableInteractionControls.vue'

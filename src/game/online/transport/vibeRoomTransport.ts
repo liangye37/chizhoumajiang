@@ -6,6 +6,8 @@
 //
 // 连接状态完全由 SDK 的 onPeer/onMessage 事件驱动；不建立应用层心跳或周期轮询。
 import { ref } from 'vue'
+import type { SignalingHealthSnapshot } from './selfHost/selfHostSignaling'
+import type { WsRelayRoomExtension } from './selfHost/wsRelayRoom'
 
 export type RoomSocketStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'closed'
 
@@ -236,7 +238,9 @@ export function createVibeRoomTransport({
 }: VibeRoomTransportOptions) {
   const status = ref<RoomSocketStatus>('idle')
   const signalQuality = ref(0)
-  let boundRoom: VibeHubSDK.Room | null = null
+  const rttMs = ref<number | null>(null)
+  const reconnectedNotice = ref(false)
+  let boundRoom: (VibeHubSDK.Room & WsRelayRoomExtension) | null = null
   // Room.onMessage/onPeer 不提供退订。代次令牌保证 close 后即使 reopen 同一个
   // Room 对象，旧监听器也永久失效，不会让第二场每条消息被重复处理。
   let bindingGeneration = 0
@@ -244,6 +248,11 @@ export function createVibeRoomTransport({
   // （连接其实还在，只是换传输路径）——延迟确认，期间恢复（connecting/join/收到消息）
   // 就不显示「网络断开，正在重连」横幅，避免误报。
   let reconnectingTimer: ReturnType<typeof setTimeout> | null = null
+  let relayReconnectTimer: ReturnType<typeof setTimeout> | null = null
+  let reconnectedNoticeTimer: ReturnType<typeof setTimeout> | null = null
+  let relayHealthUnsubscribe: (() => void) | null = null
+  let relayState: SignalingHealthSnapshot['connectionState'] = 'connected'
+  let hostPeerLost = false
   // reconnecting 是 SDK 事件，不是轮询结果。给 relay 切换一次性宽限；宽限内没有
   // join/connecting/relay/message 恢复事件才完整重进。
   let hostRecoveryTimer: ReturnType<typeof setTimeout> | null = null
@@ -258,6 +267,21 @@ export function createVibeRoomTransport({
     }
   }
 
+  function clearRelayReconnectConfirm() {
+    if (relayReconnectTimer != null) {
+      clearTimeout(relayReconnectTimer)
+      relayReconnectTimer = null
+    }
+  }
+
+  function clearReconnectedNotice() {
+    if (reconnectedNoticeTimer != null) {
+      clearTimeout(reconnectedNoticeTimer)
+      reconnectedNoticeTimer = null
+    }
+    reconnectedNotice.value = false
+  }
+
   function clearHostRecovery() {
     if (hostRecoveryTimer != null) {
       clearTimeout(hostRecoveryTimer)
@@ -265,20 +289,77 @@ export function createVibeRoomTransport({
     }
   }
 
-  function markHostInbound(room: VibeHubSDK.Room, fromPeerId?: string) {    if (room.peerId === room.hostId || !fromPeerId || fromPeerId !== room.hostId) return
+  function setStatus(next: RoomSocketStatus) {
+    const prev = status.value
+    if (prev === 'reconnecting' && next === 'connected') {
+      clearReconnectedNotice()
+      reconnectedNotice.value = true
+      reconnectedNoticeTimer = setTimeout(() => {
+        reconnectedNoticeTimer = null
+        reconnectedNotice.value = false
+      }, 2500)
+    } else if (next !== 'connected') {
+      clearReconnectedNotice()
+    }
+    status.value = next
+  }
+
+  function applyRelayHealth(health: SignalingHealthSnapshot) {
+    relayState = health.connectionState
+    if (health.connectionState === 'closed') {
+      clearReconnectingConfirm()
+      clearRelayReconnectConfirm()
+      rttMs.value = null
+      signalQuality.value = 0
+      setStatus('closed')
+      return
+    }
+    if (health.connectionState === 'reconnecting') {
+      rttMs.value = null
+      signalQuality.value = 0
+      if (relayReconnectTimer == null && status.value !== 'reconnecting') {
+        relayReconnectTimer = setTimeout(() => {
+          relayReconnectTimer = null
+          if (boundRoom != null && relayState === 'reconnecting') {
+            setStatus('reconnecting')
+          }
+        }, 1200)
+      }
+      return
+    }
+    clearRelayReconnectConfirm()
+    if (!hostPeerLost) {
+      setStatus('connected')
+    }
+    updateSignalQuality()
+  }
+
+  function markHostInbound(room: VibeHubSDK.Room, fromPeerId?: string) {
+    if (room.peerId === room.hostId || !fromPeerId || fromPeerId !== room.hostId) return
+    hostPeerLost = false
     clearReconnectingConfirm()
     clearHostRecovery()
     hostRecoveryEscalated = false
-    status.value = 'connected'
+    if (relayState === 'connected') setStatus('connected')
     updateSignalQuality()
   }
 
 
-  function bind(room: VibeHubSDK.Room, signalOnly: boolean) {
+  function bind(room: VibeHubSDK.Room & WsRelayRoomExtension, signalOnly: boolean) {
     if (boundRoom === room) return
+    relayHealthUnsubscribe?.()
+    relayHealthUnsubscribe = null
     boundRoom = room
     const generation = ++bindingGeneration
     hostRecoveryEscalated = false
+    hostPeerLost = false
+    relayState = room.getRelayHealth?.().connectionState ?? 'connected'
+    if (room.onRelayHealthChange) {
+      relayHealthUnsubscribe = room.onRelayHealthChange((snapshot) => {
+        if (boundRoom !== room || generation !== bindingGeneration) return
+        applyRelayHealth(snapshot)
+      })
+    }
     room.onMessage((message, fromPeerId) => {
       // room.leave() 后 SDK 仍可能把旧轮询队列里的 signal/message 投递出来；
       // 只允许当前绑定的 Room 进入业务层，避免刷新重进时旧房间的快照/请求污染新会话。
@@ -310,12 +391,13 @@ export function createVibeRoomTransport({
       if (event.id !== room.hostId && event.id !== room.peerId) return
       if (event.type === 'reconnecting') {
         relayPeers.delete(event.id)
+        if (room.peerId !== room.hostId && event.id === room.hostId) hostPeerLost = true
         // 延迟 2s 确认：relay 切换/短暂抖动会在 2s 内恢复（connecting/消息），不误报。
         if (reconnectingTimer == null) {
           reconnectingTimer = setTimeout(() => {
             reconnectingTimer = null
             if (boundRoom == null) return
-            status.value = 'reconnecting'
+            setStatus('reconnecting')
           }, 2000)
         }
         if (room.peerId !== room.hostId && event.id === room.hostId && hostRecoveryTimer == null) {
@@ -331,11 +413,12 @@ export function createVibeRoomTransport({
         if (event.active) {
           // relay 是 SDK 的可用保底路径，不是掉线。直连切换 relay 期间可能没有
           // join/connecting 事件，因此这里也必须取消「正在重连」状态。
+          hostPeerLost = false
           clearReconnectingConfirm()
           clearHostRecovery()
           hostRecoveryEscalated = false
           relayPeers.add(event.id)
-          status.value = 'connected'
+          if (relayState === 'connected') setStatus('connected')
           updateSignalQuality()
         } else {
           relayPeers.delete(event.id)
@@ -343,8 +426,9 @@ export function createVibeRoomTransport({
       } else if (event.type === 'leave') {
         relayPeers.delete(event.id)
         if (room.peerId !== room.hostId && event.id === room.hostId) {
+          hostPeerLost = true
           clearReconnectingConfirm()
-          status.value = 'reconnecting'
+          setStatus('reconnecting')
           if (hostRecoveryTimer == null) {
             hostRecoveryTimer = setTimeout(() => {
               hostRecoveryTimer = null
@@ -356,11 +440,12 @@ export function createVibeRoomTransport({
           }
         }
       } else if (event.type === 'join' || event.type === 'connecting') {
+        if (room.peerId !== room.hostId && event.id === room.hostId) hostPeerLost = false
         clearReconnectingConfirm()
         clearHostRecovery()
         hostRecoveryEscalated = false
         relayPeers.delete(event.id)
-        status.value = 'connected'
+        if (relayState === 'connected') setStatus('connected')
         updateSignalQuality()
       }
     })
@@ -370,12 +455,34 @@ export function createVibeRoomTransport({
     const room = boundRoom
     if (!room) {
       signalQuality.value = 0
+      rttMs.value = null
+      return
+    }
+    const relayHealth = room.getRelayHealth?.()
+    if (relayHealth) {
+      if (relayHealth.connectionState !== 'connected') {
+        signalQuality.value = 0
+        rttMs.value = null
+        return
+      }
+      rttMs.value = relayHealth.rttMs
+      const peers = room.peers()
+      const rttScore = relayHealth.rttP95Ms == null ? 3 : scoreFromRtt(relayHealth.rttP95Ms)
+      if (peers.length === 0) {
+        signalQuality.value = rttScore
+        return
+      }
+      const peerScore = Math.min(...peers.map((peer) => (
+        relayPeers.has(peer.id) && peer.open ? 3 : scorePeer(peer)
+      )))
+      signalQuality.value = Math.min(peerScore, rttScore)
       return
     }
     const peers = room.peers()
     // 无对端（大厅空房/刚建房还没人）：没有可测连接，按默认良好显示，避免误报「网络不稳定」。
     if (peers.length === 0) {
       signalQuality.value = 3
+      rttMs.value = null
       return
     }
     // 对端连接状态兜底（reconnecting/关闭 → 至少 1 格）。
@@ -388,16 +495,22 @@ export function createVibeRoomTransport({
     } catch {
       // 旧 SDK 无 networkStats 时只使用 peer 连接状态。
     }
+    rttMs.value = typeof rtt === 'number' && Number.isFinite(rtt) ? Math.round(rtt) : null
     const rttScore = rtt == null ? 3 : scoreFromRtt(rtt)
     signalQuality.value = Math.min(peerScore, rttScore)
   }
 
   function open(options: VibeRoomOpenOptions = {}) {
-    const room = getRoom()
+    const room = getRoom() as (VibeHubSDK.Room & WsRelayRoomExtension) | null
     if (!room) return
     bind(room, options.signalOnly ?? false)
-    status.value = 'connected'
-    updateSignalQuality()
+    const relayHealth = room.getRelayHealth?.()
+    if (relayHealth && relayHealth.connectionState !== 'connected') {
+      applyRelayHealth(relayHealth)
+    } else {
+      status.value = 'connected'
+      updateSignalQuality()
+    }
   }
 
   function confirmSession() {
@@ -413,7 +526,7 @@ export function createVibeRoomTransport({
       return true
     } catch (error) {
       console.warn('[transport] VibeHub 可靠发送失败，升级为完整房间重进:', error)
-      status.value = 'reconnecting'
+      setStatus('reconnecting')
       signalQuality.value = 0
       if (room.peerId !== room.hostId && !hostRecoveryEscalated) {
         hostRecoveryEscalated = true
@@ -426,15 +539,22 @@ export function createVibeRoomTransport({
   function close() {
     // 不调用 room.leave()：离开房间由 vibeRoomSession.clearSession() 统一负责，
     // 避免重复 leave 在 SDK 仍协商 relay 时关闭连接、触发 setRemoteDescription 竞态。
+    relayHealthUnsubscribe?.()
+    relayHealthUnsubscribe = null
     clearReconnectingConfirm()
+    clearRelayReconnectConfirm()
+    clearReconnectedNotice()
     clearHostRecovery()
     bindingGeneration += 1
     boundRoom = null
     relayPeers.clear()
+    relayState = 'connected'
+    hostPeerLost = false
     status.value = 'idle'
     signalQuality.value = 0
+    rttMs.value = null
     hostRecoveryEscalated = false
   }
 
-  return { status, signalQuality, open, confirmSession, send, close }
+  return { status, signalQuality, rttMs, reconnectedNotice, open, confirmSession, send, close }
 }

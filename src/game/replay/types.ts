@@ -137,7 +137,7 @@ export interface ReplayMatch {
   /** 落库时的玩法文案快照（防后续改名）。 */
   rulesetName: string
   matchType: MatchType
-  /** 「东风场」/「半庄场」。 */
+  /** 记录创建时保存的场次名称。 */
   matchName: string
   /** local = 本机单机对局；remote = 联机对局（牌谱由房主生成后下发，全知）。 */
   gameMode: 'local' | 'remote'
