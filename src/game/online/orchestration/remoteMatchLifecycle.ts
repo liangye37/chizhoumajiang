@@ -26,7 +26,7 @@ export interface RemoteMatchLifecycleOptions {
     restorePending(snapshot: ServerSnapshot): void
   }
   requests: {
-    reset(): void
+    reset(options?: { clearAuthority?: boolean }): void
     clearPending(): void
     flush(): void
     syncSnapshot(snapshot: Pick<ServerSnapshot, 'authorityEpoch' | 'round' | 'requestId' | 'requestSeq'>): void
@@ -168,7 +168,7 @@ export function createRemoteMatchLifecycle({
     clearTimers()
     settlement.reset()
     snapshots.reset()
-    requests.reset()
+    requests.reset({ clearAuthority: true })
     clearRoundBarrier()
     authorityEpoch = null
     startedHand = ''

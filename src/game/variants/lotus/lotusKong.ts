@@ -44,6 +44,7 @@ export function createLotusKong(options: LotusKongOptions) {
     options.showTableAction('concealed-gang', playerIndex, null, 'east', player.melds.length - 1)
     options.showScoreFlow(scoreDeltas)
     if (!isLocalLlmSeat(playerIndex)) options.playSound('gang.mp3')
+    options.playSound('sounds/angang_rainy.wav', 0.72)
   }
 
   return { ...common, performWindKong }

@@ -30,6 +30,8 @@ export interface TableProps {
   dealerIndex?: number
   diceThrowerIndex?: number
   tableActionEvent?: TableActionEvent | null
+  /** 流局收束 3D 演出触发序号（递增触发一次冷雾光环）。 */
+  drawCueSerial?: number
   /** 莲花麻将开局计算好的牌山断点；未传时回退按 diceValues 计算 */
   wallBreakIndex?: number
   /** 莲花麻将翻出的指示牌（精），需在牌山上翻出牌面 */

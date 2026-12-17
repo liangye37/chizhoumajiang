@@ -96,9 +96,21 @@ export function createLotusSettlement(options: LotusSettlementOptions) {
         : (winner.drawnTileIndex >= 0 ? winner.drawnTileIndex : winner.hand.lastIndexOf(winTile))
     ),
     getTableAction: ({ endOptions }: SettlementWinContext<LotusEndGameOptions>) => ({
-      type: endOptions.robbedKong
-        ? 'robbed-kong-win'
-        : (endOptions.selfDraw ? 'self-draw' : 'discard-win'),
+      type: endOptions.caughtPaofengSeat != null
+        ? 'caught-paofeng'
+        : endOptions.straightKongWin
+          ? 'straight-kong'
+          : endOptions.diceKongWin
+            ? 'dice-win'
+            : endOptions.paofengSuccess
+              ? 'paofeng-win'
+              : endOptions.tianhu
+                ? 'tianhu'
+                : endOptions.dihu
+                  ? 'dihu'
+                  : endOptions.robbedKong
+                    ? 'robbed-kong-win'
+                    : (endOptions.selfDraw ? 'self-draw' : 'discard-win'),
       sourceIndex: endOptions.robbedKong
         ? (endOptions.robbedKongPlayerIndex ?? null)
         : (endOptions.sourceFrom ?? null),

@@ -11,14 +11,24 @@ export interface AnimeActionPresentation {
 export function animeActionPresentation(type: TableActionType): AnimeActionPresentation {
   switch (type) {
     case 'chi': return { key: 'chi', label: '吃' }
-    case 'peng': return { key: 'peng', label: '碰' }
+    case 'peng':
+    case 'facai':
+    case 'draw': return { key: 'peng', label: '碰' }
     case 'discard-gang':
     case 'concealed-gang':
     case 'added-gang':
     case 'flower-gang':
-    case 'wind-kong': return { key: 'gang', label: '杠' }
-    case 'discard-win': return { key: 'hu', label: '胡' }
-    case 'self-draw': return { key: 'zimo', label: '自摸' }
+    case 'wind-kong':
+    case 'paofeng':
+    case 'dice-roll': return { key: 'gang', label: '杠' }
+    case 'discard-win':
+    case 'caught-paofeng':
+    case 'dihu': return { key: 'hu', label: '胡' }
+    case 'self-draw':
+    case 'paofeng-win':
+    case 'straight-kong':
+    case 'dice-win':
+    case 'tianhu': return { key: 'zimo', label: '自摸' }
     case 'robbed-kong-win': return { key: 'qiangganghu', label: '抢杠胡' }
     default: return type satisfies never
   }

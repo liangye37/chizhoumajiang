@@ -184,7 +184,7 @@ describe('openingTimeline', () => {
     timeline.start({ kind: 'round_start', matchStarted: true, round: 1, dealer: 2, honba: 0, dice: [2, 5], secondDice: [4, 6] })
     // 骰子在 start 阶段复位，不提前展示。
     expect(state.diceValues.value).toEqual([1, 1])
-    await vi.advanceTimersByTimeAsync(1250)
+    await vi.advanceTimersByTimeAsync(800)
     expect(state.diceValues.value).toEqual([2, 5])
     await vi.advanceTimersByTimeAsync(1900)
     expect(state.diceValues.value).toEqual([4, 6])
@@ -196,7 +196,7 @@ describe('openingTimeline', () => {
       kind: 'round_start', matchStarted: true, round: 1, dealer: 2, honba: 0,
       dice: [2, 5], secondDice: [4, 6], flipTile: 'm1', flipStack: 4, flipSeat: 1,
     })
-    await vi.advanceTimersByTimeAsync(1250 + 1900)
+    await vi.advanceTimersByTimeAsync(800 + 1900)
     expect(state.openingStage.value).toBe('flip')
     expect(state.flipTile.value).toBe('m1')
     expect(state.flipStack.value).toBe(4)
@@ -231,7 +231,7 @@ describe('openingTimeline', () => {
     // 指示牌（flipTile）由 round_start 消息在翻精阶段才翻出；翻精墩（flipStack）开局即保留。
     expect(state.flipTile.value).toBeNull()
 
-    await vi.advanceTimersByTimeAsync(1250 + 1900)
+    await vi.advanceTimersByTimeAsync(800 + 1900)
     expect(state.openingStage.value).toBe('flip')
     expect(state.wallCount.value).toBe(135)
     await vi.advanceTimersByTimeAsync(1200 + 1900)
@@ -250,22 +250,21 @@ describe('openingTimeline', () => {
     expect(timeline.isRunning()).toBe(false)
   })
 
-  it('waits for game_start audio to finish before rolling the dice', async () => {
-    let releaseGameStart: (() => void) | undefined
-    const gameStartDone = new Promise<void>((resolve) => { releaseGameStart = resolve })
-    const { state, timeline } = harness({
-      playSoundAndWait: async (name) => { if (name === 'game_start.mp3') await gameStartDone },
+  it('does not stretch the start cue while game_start audio tail is still playing', async () => {
+    const gameStartPending = new Promise<void>(() => {})
+    const playSoundAndWait = vi.fn(async (name: string) => {
+      if (name === 'game_start.mp3') await gameStartPending
     })
+    const { state, timeline } = harness({ playSoundAndWait })
     timeline.start({ kind: 'round_start', matchStarted: true, round: 1, dealer: 2, honba: 0, dice: [2, 5] })
 
-    // 音效未播完：即使超过原 1250ms 等待，仍停留在 start 阶段，骰子不展示。
-    await vi.advanceTimersByTimeAsync(5000)
+    expect(playSoundAndWait).toHaveBeenCalledWith('game_start.mp3')
+    await vi.advanceTimersByTimeAsync(799)
     expect(state.openingStage.value).toBe('start')
     expect(state.diceValues.value).toEqual([1, 1])
 
-    // 音效播完后才进入骰子阶段。
-    releaseGameStart?.()
-    await vi.advanceTimersByTimeAsync(1250)
+    // 到达 800ms 即进入掷骰，不再等待 3.16s 音频尾音结束。
+    await vi.advanceTimersByTimeAsync(1)
     expect(state.openingStage.value).toBe('dice')
     expect(state.diceValues.value).toEqual([2, 5])
   })

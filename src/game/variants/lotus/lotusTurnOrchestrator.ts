@@ -171,7 +171,6 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
         : undefined
       if (caughtPaofengSeat !== undefined) {
         state.paofengSeat.value = null
-        options.announce(`${player.name} 捉!`, 'red')
       }
       options.endGame(playerIndex, {
         selfDraw: true,
@@ -198,7 +197,6 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
       const pfPlayer = state.players[playerIndex]
       const winHand = [...pfPlayer.hand, ...(pfPlayer.paofengPair ?? [])]
       state.paofengSeat.value = null
-      options.announce(`${pfPlayer.name} 跑风成功!`, 'gold')
       options.endGame(playerIndex, {
         selfDraw: true,
         paofengSuccess: true,
@@ -277,7 +275,6 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
       return
     }
     interruptFollow()
-    options.announce(`${player.name} 胡!`, 'red')
     options.endGame(playerIndex, { winTile: tile, dihu, winHand: [...player.hand, tile], sourceFrom: from })
   }
 
@@ -555,12 +552,6 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
       ? state.paofengSeat.value
       : undefined
     if (caughtPaofengSeat !== undefined) state.paofengSeat.value = null
-    options.announce(
-      caughtPaofengSeat !== undefined
-        ? `${state.players[robberIndex].name} 捉!`
-        : `${state.players[robberIndex].name} 抢杠胡!`,
-      'red',
-    )
     state.pendingKong.value = null
     options.later(() => {
       options.endGame(robberIndex, {
@@ -634,7 +625,6 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
               : undefined
             if (caughtPaofengSeat !== undefined) {
               state.paofengSeat.value = null
-              options.announce(`${player.name} 捉!`, 'red')
             }
             return options.endGame(playerIndex, {
               selfDraw: true,
@@ -662,7 +652,7 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
             player.hand = sortTilesWithJokers(player.hand, state.jokerTiles.value)
             player.drawnTileIndex = -1
             player.greenDiscards = [...(player.greenDiscards ?? []), greenTile]
-            options.announce(`${player.name} 发财!`, 'gold')
+            options.tableContext.showTableAction('facai', playerIndex, null, greenTile, -1)
             options.tableContext.playSound('dapai.mp3', 0.8)
             if (options.waitGreenDraw) {
               await options.waitGreenDraw()
@@ -689,8 +679,9 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
             player.drawnTileIndex = -1
             player.hand = sortTilesWithJokers(player.hand, state.jokerTiles.value)
             state.paofengSeat.value = playerIndex
-            options.announce(`${player.name} 跑风!`, 'gold')
+            options.tableContext.showTableAction('paofeng', playerIndex, null, pair[0], -1)
             if (!isLocalLlmSeat(playerIndex)) options.tableContext.playSound('dapai.mp3', 0.85)
+            options.tableContext.playSound('sounds/mingang_windy.wav', 0.78)
             const nextPlayer = (playerIndex + 1) % state.players.length
             options.later(() => { void beginTurn(nextPlayer) }, PACE_MS.afterDiscardToNextTurn)
             return
@@ -719,9 +710,6 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
               : undefined
             if (caughtPaofengSeat !== undefined) {
               state.paofengSeat.value = null
-              options.announce(`${player.name} 捉!`, 'red')
-            } else {
-              options.announce(`${player.name} 直杠!`, 'gold')
             }
             return options.endGame(playerIndex, {
               selfDraw: true,
@@ -764,10 +752,7 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
             state.diceThrowerIndex.value = playerIndex
             state.diceValues.value = dice
             state.openingStage.value = 'dice'
-            options.announce(
-              `${player.name} 掷色子 ${diceCount === 2 ? `${dice[0]}+${dice[1]}=${diceTotal}` : `${diceTotal}`}点`,
-              'gold',
-            )
+            options.tableContext.showTableAction('dice-roll', playerIndex, null, player.hand[0] ?? 'east', -1)
             if (options.playDiceAnimation) {
               await options.playDiceAnimation(playerIndex, dice)
             }
@@ -790,7 +775,6 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
               state.flipBottomTile.value = null
             }
             const flippedTile = selection.tile
-            options.announce(`${player.name} 翻出 ${tileName(flippedTile)}`, 'gold')
 
             const candidateHand = [...player.hand, flippedTile]
             const canWin = ruleset.win.isWinningHand(candidateHand, options.structuralMeldCount(playerIndex), {
@@ -806,7 +790,6 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
                 : undefined
               if (caughtPaofengSeat !== undefined) {
                 state.paofengSeat.value = null
-                options.announce(`${player.name} 捉!`, 'red')
               }
               return options.endGame(playerIndex, {
                 selfDraw: true,
@@ -816,6 +799,8 @@ export function createLotusTurnOrchestrator(options: LotusTurnOrchestratorOption
                 ...(caughtPaofengSeat !== undefined ? { caughtPaofengSeat } : {}),
               })
             }
+
+            options.announce(`${player.name} 翻出 ${tileName(flippedTile)}`, 'gold')
 
             // 先入再出同步回放折叠状态，保证每帧手牌/牌河/牌墙总数守恒
             player.hand = candidateHand

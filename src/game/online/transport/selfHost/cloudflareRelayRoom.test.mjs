@@ -161,4 +161,37 @@ describe('Cloudflare Workers RoomRelay Durable Object', () => {
     expect(ws2.sent.at(-1)).toMatchObject({ type: 'error', code: 'message_too_large' })
     expect(ws2.closed).toEqual([{ code: 1009, reason: 'message_too_large' }])
   })
+
+  it('房主短时断连（旧连接已先关闭）后静默重连时恢复房主位，后续重进的客机仍识别原房主', async () => {
+    const state = createFakeDoState()
+    const relay = new RoomRelay(state, baseEnv)
+    const now = vi.spyOn(Date, 'now')
+    now.mockReturnValueOnce(1000).mockReturnValueOnce(2000).mockReturnValueOnce(5000).mockReturnValueOnce(6000)
+
+    const hostOld = createFakeSocket()
+    const guest1 = createFakeSocket()
+    const hostNew = createFakeSocket()
+    const guest2 = createFakeSocket()
+    state.acceptWebSocket(hostOld)
+    state.acceptWebSocket(guest1)
+    state.acceptWebSocket(hostNew)
+    state.acceptWebSocket(guest2)
+
+    await relay.webSocketMessage(hostOld, JSON.stringify({ type: 'join', roomId: 'R3', peerId: 'host' }))
+    await relay.webSocketMessage(hostOld, JSON.stringify({ type: 'announce', meta: { hostPeerId: 'host', mode: 'east' } }))
+    await relay.webSocketMessage(guest1, JSON.stringify({ type: 'join', roomId: 'R3', peerId: 'guest-1' }))
+
+    // 房主旧连接先触发关闭（客机仍在房内，meta 保留）
+    await relay.webSocketClose(hostOld)
+    expect(guest1.sent.at(-1)).toEqual({ type: 'peer_leave', peerId: 'host', hostId: 'guest-1' })
+
+    // 房主用原 peerId 静默重连 → 应重新置顶恢复 hostId
+    await relay.webSocketMessage(hostNew, JSON.stringify({ type: 'join', roomId: 'R3', peerId: 'host' }))
+    expect(hostNew.sent[0]).toMatchObject({ type: 'welcome', peerId: 'host', hostId: 'host', members: ['host', 'guest-1'] })
+    expect(guest1.sent.at(-1)).toEqual({ type: 'peer_join', peerId: 'host' })
+
+    // 掉线客机随后通过「加入房间」重进 → welcome.hostId 必须是原房主，而非 guest-1
+    await relay.webSocketMessage(guest2, JSON.stringify({ type: 'join', roomId: 'R3', peerId: 'guest-2' }))
+    expect(guest2.sent[0]).toMatchObject({ type: 'welcome', peerId: 'guest-2', hostId: 'host', members: ['host', 'guest-1', 'guest-2'] })
+  })
 })

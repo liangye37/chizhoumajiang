@@ -33,7 +33,16 @@ export const REMOTE_STORAGE_KEYS = {
   guestId: 'lgm_guest_id',
   nickname: 'lgm_nickname',
   session: 'lgm_session',
+  seatTokens: 'lgm_seat_tokens',
 } as const
+
+interface StoredSeatTokenEntry {
+  playerId: string
+  seatToken: string
+  savedAt: number
+}
+
+const MAX_STORED_SEAT_TOKENS = 16
 
 function browserStorage(): StorageLike | null {
   try {
@@ -80,6 +89,68 @@ export function createRemoteSessionStore(
     } catch {
       // 无法访问存储不应阻断退出房间。
     }
+  }
+
+  function normalizeRoomId(roomId: string): string {
+    return roomId.trim().toUpperCase()
+  }
+
+  function readSeatTokenMap(now: () => number = Date.now): Record<string, StoredSeatTokenEntry> {
+    const raw = read(REMOTE_STORAGE_KEYS.seatTokens)
+    if (!raw) return {}
+    try {
+      const parsed = JSON.parse(raw) as Record<string, Partial<StoredSeatTokenEntry>> | null
+      if (!parsed || typeof parsed !== 'object') return {}
+      const currentNow = now()
+      const valid: Record<string, StoredSeatTokenEntry> = {}
+      let changed = false
+      for (const [key, entry] of Object.entries(parsed)) {
+        const roomKey = normalizeRoomId(key)
+        if (
+          !roomKey
+          || !entry
+          || typeof entry.seatToken !== 'string'
+          || !entry.seatToken
+          || typeof entry.savedAt !== 'number'
+          || currentNow - entry.savedAt > SESSION_TTL_MS
+        ) {
+          changed = true
+          continue
+        }
+        valid[roomKey] = {
+          playerId: typeof entry.playerId === 'string' ? entry.playerId : '',
+          seatToken: entry.seatToken,
+          savedAt: entry.savedAt,
+        }
+      }
+      if (changed) writeSeatTokenMap(valid)
+      return valid
+    } catch {
+      return {}
+    }
+  }
+
+  function writeSeatTokenMap(map: Record<string, StoredSeatTokenEntry>): void {
+    const entries = Object.entries(map)
+      .sort((a, b) => b[1].savedAt - a[1].savedAt)
+      .slice(0, MAX_STORED_SEAT_TOKENS)
+    if (entries.length === 0) {
+      remove(REMOTE_STORAGE_KEYS.seatTokens)
+      return
+    }
+    write(REMOTE_STORAGE_KEYS.seatTokens, JSON.stringify(Object.fromEntries(entries)))
+  }
+
+  function upsertSeatToken(roomId: string, seatToken: string, playerId = '', now: () => number = Date.now): void {
+    const roomKey = normalizeRoomId(roomId)
+    if (!roomKey || !seatToken) return
+    const map = readSeatTokenMap(now)
+    map[roomKey] = {
+      playerId,
+      seatToken,
+      savedAt: now(),
+    }
+    writeSeatTokenMap(map)
   }
 
   return {
@@ -134,17 +205,51 @@ export function createRemoteSessionStore(
       } catch {
         // Ignore malformed previous session; the new session replaces it.
       }
+      const effectiveToken = session.seatToken || existingToken || this.loadSeatToken(session.roomId, session.playerId)
       write(REMOTE_STORAGE_KEYS.session, JSON.stringify({
         ...session,
-        ...(session.seatToken || !existingToken ? {} : { seatToken: existingToken }),
+        ...(effectiveToken ? { seatToken: effectiveToken } : {}),
         savedAt: Date.now(),
       }))
+      if (effectiveToken) upsertSeatToken(session.roomId, effectiveToken, session.playerId)
     },
-    saveSeatToken(seatToken: string): void {
+    saveSeatToken(seatToken: string, roomId?: string, playerId?: string): void {
       if (!seatToken) return
       const session = this.loadSession()
-      if (!session) return
-      this.saveSession({ ...session, seatToken })
+      const targetRoomId = roomId || session?.roomId
+      const targetPlayerId = playerId ?? session?.playerId ?? ''
+      if (targetRoomId) {
+        upsertSeatToken(targetRoomId, seatToken, targetPlayerId)
+      }
+      if (session && (!roomId || normalizeRoomId(session.roomId) === normalizeRoomId(roomId))) {
+        this.saveSession({ ...session, seatToken })
+      }
+    },
+    loadSeatToken(roomId: string, playerId?: string, now: () => number = Date.now): string | undefined {
+      const roomKey = normalizeRoomId(roomId)
+      if (!roomKey) return undefined
+      const session = this.loadSession(now)
+      if (
+        session
+        && normalizeRoomId(session.roomId) === roomKey
+        && session.seatToken
+        && (!playerId || !session.playerId || session.playerId === playerId)
+      ) {
+        return session.seatToken
+      }
+      const entry = readSeatTokenMap(now)[roomKey]
+      if (!entry) return undefined
+      if (playerId && entry.playerId && entry.playerId !== playerId) return undefined
+      return entry.seatToken
+    },
+    clearSeatToken(roomId: string): void {
+      const roomKey = normalizeRoomId(roomId)
+      if (!roomKey) return
+      const map = readSeatTokenMap()
+      if (roomKey in map) {
+        delete map[roomKey]
+        writeSeatTokenMap(map)
+      }
     },
     clearSession(): void {
       remove(REMOTE_STORAGE_KEYS.session)

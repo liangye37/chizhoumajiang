@@ -410,36 +410,64 @@ const analysisImportInput = ref<HTMLInputElement | null>(null)
 <style scoped>
 .replay-list-backdrop { z-index: 210; }
 .replay-list-card { width: min(820px, 95%); color-scheme: dark; }
-.replay-list-note { margin: 0 0 10px; color: var(--theme-text-muted); font-size: 12px; text-align: center; }
-.replay-list-empty { padding: 22px 0; color: var(--theme-text-muted); font-size: 13px; text-align: center; }
-.replay-list { display: grid; gap: 6px; max-height: min(50vh, 460px); margin: 0; padding: 2px; overflow: hidden auto; list-style: none; }
+.replay-list-note { margin: 0 0 12px; color: var(--theme-text-muted); font-size: 12px; text-align: center; }
+.replay-list-empty { padding: 24px 0; color: var(--theme-text-muted); font-size: 13px; text-align: center; }
+.replay-list {
+  --scrollbar-thumb: var(--theme-accent);
+  --scrollbar-track: var(--theme-panel);
+  display: grid;
+  gap: 8px;
+  max-height: min(50vh, 460px);
+  margin: 0;
+  padding: 2px;
+  overflow: hidden auto;
+  list-style: none;
+  scrollbar-width: auto;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+@supports not (scrollbar-color: auto) {
+  .replay-list::-webkit-scrollbar { width: 9px; }
+  .replay-list::-webkit-scrollbar-track { background: var(--scrollbar-track); border-radius: 8px; }
+  .replay-list::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 8px; }
+}
 .replay-row {
   display: grid;
-  grid-template-columns: 6px minmax(0, 1.4fr) minmax(0, 1fr) 46px auto;
+  grid-template-columns: 6px minmax(0, 1.4fr) minmax(0, 1fr) 48px auto;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 30%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--theme-panel-elevated) 62%, transparent);
+  padding: 9px 12px;
+  border: 1px solid var(--theme-border-subtle, color-mix(in oklab, var(--theme-border) 32%, transparent));
+  border-radius: 10px;
+  background: var(--theme-badge-bg, color-mix(in oklab, var(--theme-panel-elevated) 68%, transparent));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07);
+  transition: border-color .16s ease, transform .14s ease;
 }
-.replay-row-theme { width: 6px; height: 34px; border-radius: 3px; background: var(--replay-theme-accent); }
-.replay-row-main { display: grid; gap: 2px; min-width: 0; }
+.replay-row:hover {
+  border-color: color-mix(in oklab, var(--theme-accent) 56%, var(--theme-border));
+}
+.replay-row-theme { width: 6px; height: 36px; border-radius: 999px; background: var(--replay-theme-accent); box-shadow: 0 0 8px color-mix(in oklab, var(--replay-theme-accent) 45%, transparent); }
+.replay-row-main { display: grid; gap: 3px; min-width: 0; }
 .replay-row-main strong { overflow: hidden; color: var(--theme-text); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .replay-row-mode {
-  margin-right: 5px;
-  padding: 0 5px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 50%, transparent);
-  border-radius: 4px;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--theme-border-subtle, color-mix(in oklab, var(--theme-border) 50%, transparent));
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--theme-panel) 72%, transparent);
   color: var(--theme-text-muted);
   font-size: 10px;
   font-style: normal;
+  font-weight: 700;
   vertical-align: 1px;
 }
-.replay-row-mode[data-mode="remote"] { border-color: color-mix(in srgb, var(--theme-accent) 60%, transparent); color: var(--theme-accent-text); }
-.replay-row-sub { color: var(--theme-text-muted); font-size: 12px; }
+.replay-row-mode[data-mode="remote"] {
+  border-color: color-mix(in oklab, var(--theme-accent) 60%, transparent);
+  background: color-mix(in oklab, var(--theme-accent) 16%, var(--theme-panel));
+  color: var(--theme-accent-text);
+}
+.replay-row-sub { color: var(--theme-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .replay-row-meta { display: grid; gap: 2px; justify-items: start; min-width: 0; }
-.replay-row-date { color: var(--theme-text); font-size: 12px; }
+.replay-row-date { color: var(--theme-text); font-size: 12px; font-variant-numeric: tabular-nums; }
 .replay-row-theme-name { overflow: hidden; color: var(--theme-text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 /* 牌谱版本提示（§9.5）：更新版本写下的记录，明确提示而不是静默按旧规则渲染 */
 .replay-row-version { color: var(--theme-warning); font-size: 11px; }
@@ -450,35 +478,58 @@ const analysisImportInput = ref<HTMLInputElement | null>(null)
 .replay-row-analysis[data-analysis-status="deleted"],
 .replay-row-analysis[data-analysis-status="missing"],
 .replay-row-analysis[data-analysis-status="none"] { color: var(--theme-text-muted); }
-.replay-row-rank { color: var(--theme-text-muted); font-size: 15px; text-align: center; }
-.replay-row-rank.rank-1 { color: var(--theme-accent-text); }
+.replay-row-rank {
+  padding: 3px 4px;
+  border: 1px solid var(--theme-border-subtle, transparent);
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--theme-panel) 74%, transparent);
+  color: var(--theme-text-muted);
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.replay-row-rank.rank-1 {
+  border-color: color-mix(in oklab, var(--theme-accent) 68%, transparent);
+  background: color-mix(in oklab, var(--theme-accent) 18%, var(--theme-panel));
+  color: var(--theme-accent-text);
+}
 .replay-row-actions { display: flex; gap: 6px; }
-.replay-row-actions button { padding: 5px 10px; border-radius: 7px; font-size: 12px; }
+.replay-row-actions button { padding: 5px 11px; border-radius: 8px; font-size: 12px; font-weight: 700; transition: border-color .15s ease, background .15s ease, filter .15s ease; }
 .replay-row-actions button,
-.replay-list-settings button { border: 1px solid color-mix(in srgb, var(--theme-border) 42%, transparent); background: color-mix(in srgb, var(--theme-surface) 35%, var(--theme-panel)); color: var(--theme-text); cursor: pointer; }
-.replay-row-actions button[data-action-role="primary"] { border-color: var(--theme-accent); background: color-mix(in srgb, var(--theme-accent) 24%, var(--theme-panel)); }
+.replay-list-settings button { border: 1px solid var(--theme-border-subtle, color-mix(in oklab, var(--theme-border) 42%, transparent)); background: color-mix(in oklab, var(--theme-surface) 38%, var(--theme-panel)); color: var(--theme-text); cursor: pointer; }
+.replay-row-actions button[data-action-role="primary"] {
+  border-color: var(--theme-border-strong, var(--theme-accent));
+  background: var(--theme-cta-bg, var(--theme-button));
+  color: var(--theme-cta-text, var(--theme-button-text));
+  font-weight: 800;
+}
 .replay-row-actions button:hover,
-.replay-list-settings button:hover { border-color: var(--theme-accent); background: color-mix(in srgb, var(--theme-accent) 14%, var(--theme-panel)); }
+.replay-list-settings button:hover { border-color: var(--theme-accent); filter: brightness(1.08); }
 .replay-row-actions button:focus-visible,
 .replay-list-settings button:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 2px; }
 .replay-row-actions button:disabled,
-.replay-list-settings button:disabled { opacity: .5; cursor: not-allowed; }
+.replay-list-settings button:disabled { opacity: .48; cursor: not-allowed; filter: grayscale(.4); }
 .replay-list-settings {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  margin: 10px 4px 0;
+  margin: 12px 4px 0;
+  padding: 9px 12px;
+  border: 1px solid var(--theme-border-subtle, transparent);
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--theme-panel) 62%, transparent);
   color: var(--theme-text-muted);
   font-size: 12px;
 }
 .replay-list-settings select {
   margin-left: 4px;
-  padding: 3px 6px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 45%, transparent);
-  border-radius: 6px;
-  background: var(--theme-button);
-  color: var(--theme-button-text);
+  padding: 4px 8px;
+  border: 1px solid var(--theme-border-subtle, color-mix(in oklab, var(--theme-border) 45%, transparent));
+  border-radius: 7px;
+  background: var(--theme-panel-elevated);
+  color: var(--theme-text);
   font: inherit;
   /* 同控制条：全局 color-scheme 是 only light，需显式给深色弹层配色。 */
   color-scheme: dark;

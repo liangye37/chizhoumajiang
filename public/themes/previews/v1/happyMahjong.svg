@@ -1,5 +1,37 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img" aria-label="欢乐麻将主题预览">
-  <defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#23849a"/><stop offset="1" stop-color="#0a3541"/></linearGradient></defs>
-  <rect width="320" height="180" rx="24" fill="url(#bg)"/><rect x="45" y="28" width="230" height="124" rx="30" fill="#176274" stroke="#ffd65b" stroke-width="5"/>
-  <circle cx="160" cy="90" r="31" fill="#f7ca4e"/><path d="M149 72h22v36h-22z" fill="#fff9e8"/><g fill="#f07a5d"><circle cx="34" cy="42" r="7"/><circle cx="286" cy="132" r="9"/><path d="M275 25l12 16-18 5zM48 137l15 11-14 10z"/></g><g fill="#fff9e8" opacity=".8"><circle cx="66" cy="46" r="4"/><circle cx="265" cy="74" r="5"/></g>
+  <defs>
+    <radialGradient id="felt" cx="50%" cy="46%" r="65%">
+      <stop offset="0%" stop-color="#3192a8"/>
+      <stop offset="70%" stop-color="#1d6679"/>
+      <stop offset="100%" stop-color="#0b3642"/>
+    </radialGradient>
+    <linearGradient id="trim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffe27a"/>
+      <stop offset="100%" stop-color="#e5a938"/>
+    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#32b276"/>
+      <stop offset="100%" stop-color="#146442"/>
+    </linearGradient>
+  </defs>
+  <rect width="320" height="180" rx="24" fill="#0d4350"/>
+  <rect x="12" y="12" width="296" height="156" rx="22" fill="url(#felt)" stroke="url(#trim)" stroke-width="4.5"/>
+  <rect x="22" y="22" width="276" height="136" rx="16" fill="none" stroke="#9be3ec" stroke-opacity=".35" stroke-width="1.5"/>
+  <rect x="115" y="53" width="90" height="74" rx="18" fill="#0a333e" stroke="url(#trim)" stroke-width="3"/>
+  <rect x="127" y="65" width="66" height="50" rx="11" fill="#06222b" stroke="#62c9d8" stroke-opacity=".42" stroke-width="1.2"/>
+  <rect x="132" y="109" width="56" height="5" rx="2.5" fill="#ffd84d"/>
+  <circle cx="160" cy="87" r="11" fill="#fff2b2" opacity=".92"/>
+  <g fill="#f07a5d">
+    <circle cx="44" cy="40" r="6"/>
+    <circle cx="276" cy="138" r="7"/>
+    <path d="M266 30l12 13-16 5zM46 136l14 9-12 10z"/>
+  </g>
+  <g transform="translate(64 128)">
+    <rect width="18" height="24" rx="4" fill="url(#tile)" stroke="#f3f1e9" stroke-width="1.6"/>
+    <rect x="22" width="18" height="24" rx="4" fill="url(#tile)" stroke="#f3f1e9" stroke-width="1.6"/>
+  </g>
+  <g fill="#fff9e8" opacity=".82">
+    <circle cx="72" cy="42" r="3.5"/>
+    <circle cx="256" cy="70" r="4"/>
+  </g>
 </svg>

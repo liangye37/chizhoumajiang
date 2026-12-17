@@ -809,10 +809,12 @@ function changeTableTheme(theme: TableThemeName) {
       />
       <WinEffectLab
         :open="winEffectLab"
+        :theme-name="tableThemeName"
         @preview-win="debugPreviewWin"
         @preview-draw="debugPreviewDraw"
         @preview-kong="debugKong"
         @preview-four-red="debugFourRed"
+        @change-theme="changeTableTheme"
       />
     </div>
     <RulesPanel :open="rulesOpen" :variant="selectedRule" @close="rulesOpen = false" />

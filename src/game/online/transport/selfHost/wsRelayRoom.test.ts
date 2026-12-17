@@ -131,4 +131,22 @@ describe('createWsRelayRoom', () => {
     expect(hostRoom.peers()).toEqual([])
     expect(events.map((e) => `${e.type}:${'id' in e ? e.id : ''}`)).toEqual(['join:android-1', 'leave:android-1'])
   })
+
+  it('房主短时断连后重连时，客机 wsRelayRoom 能收到房主重新上线的 join 事件', () => {
+    const hub = createFakeRelayHub()
+    const hostRoom = createWsRelayRoom(hub.connect('host'))
+    const client = createWsRelayRoom(hub.connect('guest-1'))
+    const clientEvents: VibeHubSDK.PeerEvent[] = []
+    client.onPeer((e) => clientEvents.push(e))
+
+    expect(client.peers().map((p) => p.id)).toEqual(['host'])
+
+    hostRoom.leave()
+    expect(client.peers()).toEqual([])
+    expect(clientEvents.map((e) => `${e.type}:${'id' in e ? e.id : ''}`)).toEqual(['leave:host'])
+
+    hub.connect('host')
+    expect(client.peers().map((p) => p.id)).toEqual(['host'])
+    expect(clientEvents.map((e) => `${e.type}:${'id' in e ? e.id : ''}`)).toEqual(['leave:host', 'join:host'])
+  })
 })

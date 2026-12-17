@@ -70,9 +70,11 @@ export function createWsRelayRoom(signaling: SignalingConnection): VibeHubSDK.Ro
         }
       }
     } else if (event.type === 'peer_join') {
-      if (isHost && event.peerId !== signaling.peerId && !openPeers.has(event.peerId)) {
-        openPeers.add(event.peerId)
-        emitPeer({ type: 'join', id: event.peerId })
+      if (event.peerId !== signaling.peerId && !openPeers.has(event.peerId)) {
+        if (isHost || event.peerId === currentHostId) {
+          openPeers.add(event.peerId)
+          emitPeer({ type: 'join', id: event.peerId })
+        }
       }
     } else if (event.type === 'peer_leave') {
       if (openPeers.delete(event.peerId)) {

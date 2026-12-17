@@ -6,6 +6,7 @@ import type { TileType } from '../../../game/core/contracts/types'
 import { defaultTableTheme } from './tableTheme'
 import type { TableTheme } from './tableTheme'
 import { tableLiftSlots } from './tableLiftSlots'
+import { tileMarkerVisualFor, type TileFaceMarker } from './tileMarker'
 
 /** 牌体材质：写实档用 PBR，二次元档用 Toon（cel）。 */
 type TileMaterial = THREE.MeshPhysicalMaterial | THREE.MeshToonMaterial
@@ -31,20 +32,32 @@ interface TableSceneOptions {
   isGlossy(): boolean
   /** 二次元 cel 渲染：牌体用 MeshToonMaterial + 渐变 ramp，关闭 envMap/clearcoat。 */
   animeTable: boolean
+  /** 触屏/移动端设备：3D 合批图集降档至 192×256/格节省显存。 */
+  mobileLike?: boolean
 }
 
-// 二次元 cel 的 3 档明暗 ramp（暗 → 中 → 亮），由 MeshToonMaterial.gradientMap 消费。
+// 二次元 cel 的 3 阶平滑化明暗 ramp（暗 → 中 → 亮，保留清晰分阶同时柔和圆角边缘防闪烁）。
 let sharedToonGradientMap: THREE.DataTexture | null = null
 export function toonGradientMap() {
   if (sharedToonGradientMap) return sharedToonGradientMap
-  const data = new Uint8Array([
-    150, 150, 150, 255,
-    200, 200, 200, 255,
+  const levels = [
+    158, 158, 158, 158, 158,
+    182,
+    208, 208, 208, 208, 208,
+    232,
     255, 255, 255, 255,
-  ])
-  const texture = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat)
-  texture.minFilter = THREE.NearestFilter
-  texture.magFilter = THREE.NearestFilter
+  ]
+  const data = new Uint8Array(levels.length * 4)
+  levels.forEach((value, index) => {
+    const offset = index * 4
+    data[offset] = value
+    data[offset + 1] = value
+    data[offset + 2] = value
+    data[offset + 3] = 255
+  })
+  const texture = new THREE.DataTexture(data, levels.length, 1, THREE.RGBAFormat)
+  texture.minFilter = THREE.LinearFilter
+  texture.magFilter = THREE.LinearFilter
   texture.generateMipmaps = false
   texture.needsUpdate = true
   sharedToonGradientMap = texture
@@ -182,12 +195,12 @@ function drawTableGuide(ctx: CanvasRenderingContext2D, size: number) {
     ctx.stroke()
     ctx.restore()
   }
-  // 中央大盘接缝保留原有层次。
-  drawGuide(0, 0, dark, opacity, .3, traceCenterSeam)
-  drawGuide(0, -.35, light, opacity * .3, .16, traceCenterSeam)
-  // 升牌槽保持细尺寸，但用独立深色提高可读性；高光仍只作克制的单侧提边。
-  drawGuide(0, 0, slotDark, slotOpacity, .25, traceLiftSlots)
-  drawGuide(0, -.12, light, slotOpacity * .22, .12, traceLiftSlots)
+  // 中央大盘接缝：更克制的凹槽双线（暗槽 + 极细受光边）。
+  drawGuide(0, 0, dark, opacity, .28, traceCenterSeam)
+  drawGuide(0, -.26, light, opacity * .34, .14, traceCenterSeam)
+  // 升牌槽保持细尺寸，凹槽暗线与极细受光提边形成微雕层次。
+  drawGuide(0, 0, slotDark, slotOpacity, .24, traceLiftSlots)
+  drawGuide(0, -.12, light, slotOpacity * .24, .11, traceLiftSlots)
 }
 
 /** 把外部桌布图与主题接缝合成到同一张纹理上，保留机械接缝的层次。 */
@@ -211,6 +224,14 @@ function composeSurfaceWithGuide(imageTexture: THREE.Texture): THREE.Texture {
   return texture
 }
 
+// 4×4 有序抖动矩阵，叠加 ±3 级微粒抖动彻底消除 8-bit 径向暗角同心圆色带。
+const BAYER_4X4 = [
+  0, 8, 2, 10,
+  12, 4, 14, 6,
+  3, 11, 1, 9,
+  15, 7, 13, 5,
+]
+
 function makeTableSurfaceTexture() {
   // 带机械接缝的主题用 1024：1 个真实纹理像素映射到画面约 1–2px，
   // 既能稳定显示，又不会像低分辨率放大线那样发粗。
@@ -219,38 +240,84 @@ function makeTableSurfaceTexture() {
   canvas.width = size
   canvas.height = size
   const ctx = canvas.getContext('2d')
-  if (theme.tableFelt) {
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, 0, size, size)
-    // 纹理会作为材质 map 直接参与基础色计算，不能用低 alpha 的深蓝像素
-    // 假装“叠加”在白底上：putImageData 不会替我们完成透明混色，且材质默认不透明。
-    // 这里使用接近白色的低对比度蓝灰像素，让 map 只改变明暗，不把基础蓝色压成黑蓝。
-    const imageData = ctx.createImageData(size, size)
-    for (let i = 0; i < imageData.data.length; i += 4) {
-      const variation = Math.floor(Math.random() * (theme.tableFeltVariation ?? 16))
-      imageData.data[i] = 232 + variation
-      imageData.data[i + 1] = 238 + variation
-      imageData.data[i + 2] = 248 + Math.floor(variation / 2)
-      imageData.data[i + 3] = 255
+  const imageData = ctx.createImageData(size, size)
+  const data = imageData.data
+  const half = size * .5
+  const innerRadius = size * .16
+  const outerRadius = size * .68
+  const radiusSpan = Math.max(1, outerRadius - innerRadius)
+  const vignette = theme.tableVignette ?? 0
+  const feltVariation = theme.tableFelt ? (theme.tableFeltVariation ?? 10) : 0
+
+  for (let y = 0; y < size; y += 1) {
+    const dy = y - half
+    const rowOffset = y * size
+    const bayerRow = (y & 3) * 4
+    const weaveRow = (y & 3) === 0 ? 1.5 : 0
+    for (let x = 0; x < size; x += 1) {
+      const dx = x - half
+      let shade = 1
+      if (vignette > 0) {
+        const dist = Math.hypot(dx, dy)
+        const t = THREE.MathUtils.clamp((dist - innerRadius) / radiusSpan, 0, 1)
+        const smooth = t * t * (3 - 2 * t)
+        shade = 1 - vignette * smooth
+      }
+      // 有序抖动 + 轻量随机三角微粒（±3 级）消除同心圆色带；开启绒面时叠细腻织物起伏。
+      const ordered = (BAYER_4X4[bayerRow + (x & 3)]! / 15 - .5) * 3.2
+      const triNoise = (Math.random() - Math.random()) * 2.4
+      let grain = ordered + triNoise
+      if (feltVariation > 0) {
+        const weave = ((x & 3) === 0 ? 1.5 : 0) - weaveRow
+        grain += (Math.random() - .5) * feltVariation + weave * .45
+      }
+      const base = Math.round(THREE.MathUtils.clamp(250 * shade + grain, 0, 255))
+      const offset = (rowOffset + x) * 4
+      data[offset] = base
+      data[offset + 1] = base
+      data[offset + 2] = base
+      data[offset + 3] = 255
     }
-    ctx.putImageData(imageData, 0, 0)
-  } else {
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, 0, size, size)
   }
-  if (theme.tableVignette) {
-    const i = theme.tableVignette
-    const grad = ctx.createRadialGradient(size / 2, size / 2, size * .16, size / 2, size / 2, size * .68)
-    grad.addColorStop(0, 'rgba(0,0,0,0)')
-    grad.addColorStop(1, `rgba(0,0,0,${i})`)
-    ctx.fillStyle = grad
-    ctx.fillRect(0, 0, size, size)
-  }
+  ctx.putImageData(imageData, 0, 0)
   drawTableGuide(ctx, size)
   const texture = own(new THREE.CanvasTexture(canvas))
   texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping
   texture.colorSpace = THREE.SRGBColorSpace
   texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8)
+  return texture
+}
+
+// 轻量 256×256 重复微织物/漆面纹理：作为桌面 bumpMap + roughnessMap，赋予真实微高光变化。
+function makeSurfaceMicroGrainTexture(roughnessFloor: number) {
+  const size = 256
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')
+  const imageData = ctx.createImageData(size, size)
+  const floor = Math.round(THREE.MathUtils.clamp(roughnessFloor, .75, .98) * 255)
+  const span = 255 - floor
+  for (let y = 0; y < size; y += 1) {
+    const warp = (y & 3) < 2 ? .22 : -.18
+    for (let x = 0; x < size; x += 1) {
+      const weft = ((x + (y & 1)) & 3) < 2 ? .22 : -.18
+      const jitter = Math.random() * .6 + .2
+      const normalized = THREE.MathUtils.clamp(.5 + warp * .5 + weft * .5 + (jitter - .5) * .9, 0, 1)
+      const value = Math.round(floor + normalized * span)
+      const offset = (y * size + x) * 4
+      imageData.data[offset] = value
+      imageData.data[offset + 1] = value
+      imageData.data[offset + 2] = value
+      imageData.data[offset + 3] = 255
+    }
+  }
+  ctx.putImageData(imageData, 0, 0)
+  const texture = own(new THREE.CanvasTexture(canvas))
+  texture.colorSpace = THREE.NoColorSpace
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping
+  texture.repeat.set(14, 14)
+  texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 4)
   return texture
 }
 
@@ -390,9 +457,10 @@ function makeBackTexture() {
 }
 
 // 在 ctx 上以 (x,y,w,h) 画一张牌的牌面：浅色底 + 牌面图 + 投影，单张纹理与图集共用。
-function drawTileFace(ctx: CanvasRenderingContext2D, tile: TileType, x: number, y: number, w: number, h: number, marker: 'joker' | 'wildcard' | 'zhong' | false = false) {
+function drawTileFace(ctx: CanvasRenderingContext2D, tile: TileType, x: number, y: number, w: number, h: number, marker: TileFaceMarker | false = false) {
   const image = scene.userData.tileImages.get(tile) || scene.userData.tileImages.get('white')
   const [faceTop, faceMiddle, faceBottom] = theme.tileFaceGradient ?? ['#e9e8df', '#dad9d0', '#c9ccc2']
+  const markerVisual = marker ? tileMarkerVisualFor(marker) : null
   if (options.animeTable) {
     // 二次元：扁平象牙底，明暗交给 ToonMaterial 的 ramp。
     ctx.fillStyle = faceTop
@@ -407,41 +475,96 @@ function drawTileFace(ctx: CanvasRenderingContext2D, tile: TileType, x: number, 
   }
   if (image) {
     ctx.save()
-    ctx.shadowColor = 'rgba(40,30,18,.24)'
-    ctx.shadowBlur = 2.4
-    ctx.shadowOffsetX = .7
-    ctx.shadowOffsetY = 1.2
+    if (!options.animeTable) {
+      const scale = w / 384
+      ctx.shadowColor = 'rgba(36, 26, 14, .20)'
+      ctx.shadowBlur = Math.max(.8, 2.2 * scale)
+      ctx.shadowOffsetX = .6 * scale
+      ctx.shadowOffsetY = 1.1 * scale
+    }
     const insetX = w * 20 / 384
     const insetY = h * 20 / 512
     ctx.drawImage(image, x + insetX, y + insetY, w - insetX * 2, h - insetY * 2)
     ctx.restore()
   }
-  if (marker) {
-    // 按身份区分标记：钻=真钻牌；中=听牌提示下红中替代本局钻牌；替=红中替身。
-    const markerLabel = marker === 'zhong' ? '\u4e2d' : marker === 'wildcard' ? '\u66ff' : '\u94bb'
-    const markerColor = marker === 'zhong' || marker === 'wildcard' ? '#b88220' : '#08a9dc'
-    const markerShadow = marker === 'zhong' || marker === 'wildcard' ? 'rgba(75,45,0,.85)' : 'rgba(0,40,70,.85)'
+  if (markerVisual) {
+    // 牌周淡雅环绕光晕 + 右上角经典斜切角标（钻=淡鎏金、替=淡玉青、中=淡朱砂）。
     ctx.save()
-    ctx.fillStyle = markerColor
     ctx.beginPath()
-    ctx.moveTo(x + w * .48, y)
-    ctx.lineTo(x + w, y)
-    ctx.lineTo(x + w, y + h * .42)
+    ctx.rect(x, y, w, h)
+    ctx.clip()
+
+    // 1. 沿牌体四周柔和羽化的高显色柔雾光晕（去掉硬描边线）
+    const rimRadius = Math.max(8, w * .078)
+    const haloLayers: ReadonlyArray<[number, string]> = options.animeTable
+      ? [[Math.max(4, w * .042), markerVisual.haloOuter], [Math.max(2.2, w * .022), markerVisual.rimStroke]]
+      : [
+          [Math.max(10, w * .096), markerVisual.haloOuter],
+          [Math.max(6, w * .058), markerVisual.haloCore],
+          [Math.max(3, w * .028), markerVisual.rimStroke],
+        ]
+    for (const [lineWidth, strokeStyle] of haloLayers) {
+      traceRoundedRect(ctx, x, y, w, h, rimRadius)
+      ctx.strokeStyle = strokeStyle
+      ctx.lineWidth = lineWidth
+      ctx.stroke()
+    }
+
+    // 2. 右上角经典斜切角标（与原版比例相近，柔和配色融入环绕光晕）
+    const cutX = x + w * .48
+    const cutY = y + h * .41
+    const rightX = x + w
+    ctx.beginPath()
+    ctx.moveTo(cutX, y)
+    ctx.lineTo(rightX, y)
+    ctx.lineTo(rightX, cutY)
     ctx.closePath()
+    if (!options.animeTable) {
+      ctx.shadowColor = markerVisual.badgeShadow
+      ctx.shadowBlur = Math.max(1.5, w * .024)
+      ctx.shadowOffsetX = -Math.max(.5, w * .006)
+      ctx.shadowOffsetY = Math.max(.8, h * .008)
+    }
+    const badgeGrad = ctx.createLinearGradient(cutX, y, rightX, cutY)
+    badgeGrad.addColorStop(0, markerVisual.badgeStops[0])
+    badgeGrad.addColorStop(.52, markerVisual.badgeStops[1])
+    badgeGrad.addColorStop(1, markerVisual.badgeStops[2])
+    ctx.fillStyle = badgeGrad
     ctx.fill()
-    ctx.fillStyle = '#fff'
-    ctx.shadowColor = markerShadow
-    ctx.shadowBlur = Math.max(1, w * .008)
-    ctx.font = `900 ${Math.max(16, Math.round(h * .15))}px sans-serif`
+    ctx.shadowBlur = 0
+    ctx.shadowOffsetX = 0
+    ctx.shadowOffsetY = 0
+
+    ctx.save()
+    ctx.clip()
+    const sheenGrad = ctx.createLinearGradient(cutX, y + h * .06, rightX, y + h * .28)
+    sheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0)')
+    sheenGrad.addColorStop(.45, 'rgba(255, 255, 255, .28)')
+    sheenGrad.addColorStop(.65, 'rgba(255, 255, 255, .06)')
+    sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0)')
+    ctx.fillStyle = sheenGrad
+    ctx.fillRect(cutX, y, rightX - cutX, cutY - y)
+
+    ctx.strokeStyle = markerVisual.badgeEdge
+    ctx.lineWidth = Math.max(1.4, w * .014)
+    ctx.beginPath()
+    ctx.moveTo(cutX + w * .038, y + h * .004)
+    ctx.lineTo(rightX - w * .004, cutY - h * .032)
+    ctx.stroke()
+    ctx.restore()
+
+    const fontSize = Math.max(16, Math.round(h * .142))
+    ctx.font = `900 ${fontSize}px "Microsoft YaHei", "PingFang SC", sans-serif`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText(markerLabel, x + w * .79, y + h * .15)
+    ctx.fillStyle = '#ffffff'
+    ctx.fillText(markerVisual.label, x + w * .79, y + h * .142)
     ctx.restore()
   }
   if (options.animeTable) {
-    // 卡通高光：画在牌面图案之上，压成顶边一条硬边白色亮线。
-    ctx.fillStyle = 'rgba(255,255,255,.8)'
-    ctx.fillRect(x, y, w, h * .05)
+    // 卡通高光：画在牌面图案之上，压成顶边一条清爽硬边白色亮线。
+    ctx.fillStyle = 'rgba(255,255,255,.68)'
+    ctx.fillRect(x, y, w, h * .036)
   }
 }
 
@@ -614,10 +737,12 @@ function makeGoldVerticalGlow() {
 }
 
 // ---- 牌面纹理图集：全部牌面压进一张图，cap 合批从"每类型一个"压成 1 个 ----
+// 桌面端 256×340/格（1536×2040，清晰度较旧版 96×128 提升 ~7×）；触屏移动端 192×256/格（1152×1536）控显存。
 const ATLAS_COLS = 6
 const ATLAS_ROWS = 6
-const ATLAS_CELL_W = 96
-const ATLAS_CELL_H = 128
+const ATLAS_CELL_W = options.mobileLike ? 192 : 256
+const ATLAS_CELL_H = options.mobileLike ? 256 : 340
+const ATLAS_ANISOTROPY = Math.min(renderer.capabilities.getMaxAnisotropy(), options.mobileLike ? 4 : 8)
 const ATLAS_CELL_U = 1 / ATLAS_COLS
 const ATLAS_CELL_V = 1 / ATLAS_ROWS
 let atlasMaterial: TileMaterial | null = null
@@ -650,7 +775,7 @@ function getAtlasMaterial() {
   })
   const texture = own(new THREE.CanvasTexture(canvas))
   texture.colorSpace = THREE.SRGBColorSpace
-  texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 4)
+  texture.anisotropy = ATLAS_ANISOTROPY
   texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping
   const mat = trackTileMaterial(own(tileMaterial({
     map: texture,
@@ -694,7 +819,8 @@ function makeAtlasMaterial(marker: 'joker' | 'wildcard' | 'zhong') {
   })
   const texture = own(new THREE.CanvasTexture(canvas))
   texture.colorSpace = THREE.SRGBColorSpace
-  texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 4)
+  texture.anisotropy = ATLAS_ANISOTROPY
+  texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping
   const mat = trackTileMaterial(own(tileMaterial({
     map: texture,
     ...tileEnvironmentParams,
@@ -753,58 +879,262 @@ function makeMachineTexture() {
   return texture
 }
 
+function traceChamferRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, cut: number) {
+  ctx.beginPath()
+  ctx.moveTo(x + cut, y)
+  ctx.lineTo(x + w - cut, y)
+  ctx.lineTo(x + w, y + cut)
+  ctx.lineTo(x + w, y + h - cut)
+  ctx.lineTo(x + w - cut, y + h)
+  ctx.lineTo(x + cut, y + h)
+  ctx.lineTo(x, y + h - cut)
+  ctx.lineTo(x, y + cut)
+  ctx.closePath()
+}
+
+function traceRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath()
+  ctx.moveTo(x + r, y)
+  ctx.lineTo(x + w - r, y)
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r)
+  ctx.lineTo(x + w, y + h - r)
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
+  ctx.lineTo(x + r, y + h)
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r)
+  ctx.lineTo(x, y + r)
+  ctx.quadraticCurveTo(x, y, x + r, y)
+  ctx.closePath()
+}
+
 function updateMachineTexture() {
   const surface = scene?.userData.machineSurface
   const texture = scene?.userData.machineTexture
   if (!surface || !texture) return
   const ctx = surface.getContext('2d')
-  const gradient = ctx.createRadialGradient(256, 256, 30, 256, 256, 340)
-  gradient.addColorStop(0, '#18201e')
-  gradient.addColorStop(1, '#070908')
+  const display = theme.machineDisplay ?? defaultTableTheme.machineDisplay!
+  const style = display.frameStyle
+
+  // 1. 外盘底色渐变
+  const gradient = ctx.createRadialGradient(256, 256, 28, 256, 256, 345)
+  gradient.addColorStop(0, display.outerGradient[0])
+  gradient.addColorStop(1, display.outerGradient[1])
   ctx.fillStyle = gradient
   ctx.fillRect(0, 0, 512, 512)
-  ctx.strokeStyle = '#62573f'
-  ctx.lineWidth = 8
-  ctx.strokeRect(22, 22, 468, 468)
-  ctx.strokeStyle = 'rgba(223,191,105,.26)'
-  ctx.lineWidth = 3
-  ctx.strokeRect(47, 47, 418, 418)
 
-  const edge = Math.max(props.currentPlayer, 0)
-  const edges = [
-    [126, 470, 386, 470],
-    [470, 126, 470, 386],
-    [126, 42, 386, 42],
-    [42, 126, 42, 386],
+  // 2. 分主题外框与角饰工艺
+  ctx.save()
+  if (style === 'happy') {
+    traceRoundedRect(ctx, 20, 20, 472, 472, 34)
+    ctx.strokeStyle = display.outerStroke
+    ctx.lineWidth = 8
+    ctx.stroke()
+    traceRoundedRect(ctx, 42, 42, 428, 428, 24)
+    ctx.strokeStyle = display.innerStroke
+    ctx.lineWidth = 3.5
+    ctx.stroke()
+  } else if (style === 'llm') {
+    traceChamferRect(ctx, 20, 20, 472, 472, 30)
+    ctx.strokeStyle = display.outerStroke
+    ctx.lineWidth = 6
+    ctx.stroke()
+    traceChamferRect(ctx, 42, 42, 428, 428, 20)
+    ctx.strokeStyle = display.innerStroke
+    ctx.lineWidth = 2.5
+    ctx.stroke()
+    // 科技刻度标尺线
+    ctx.strokeStyle = 'rgba(110, 214, 255, .42)'
+    ctx.lineWidth = 2
+    for (let tick = 156; tick <= 356; tick += 20) {
+      const len = tick === 256 ? 11 : 6
+      ctx.beginPath()
+      ctx.moveTo(tick, 44)
+      ctx.lineTo(tick, 44 + len)
+      ctx.moveTo(tick, 468)
+      ctx.lineTo(tick, 468 - len)
+      ctx.moveTo(44, tick)
+      ctx.lineTo(44 + len, tick)
+      ctx.moveTo(468, tick)
+      ctx.lineTo(468 - len, tick)
+      ctx.stroke()
+    }
+  } else if (style === 'rosewood') {
+    ctx.strokeStyle = display.outerStroke
+    ctx.lineWidth = 7
+    ctx.strokeRect(22, 22, 468, 468)
+    ctx.strokeStyle = display.innerStroke
+    ctx.lineWidth = 3
+    ctx.strokeRect(42, 42, 428, 428)
+    // 四角典雅回纹拐角
+    ctx.strokeStyle = display.outerStroke
+    ctx.lineWidth = 3
+    const corners: [number, number, number, number][] = [
+      [50, 50, 1, 1],
+      [462, 50, -1, 1],
+      [50, 462, 1, -1],
+      [462, 462, -1, -1],
+    ]
+    corners.forEach(([cx, cy, sx, sy]) => {
+      ctx.beginPath()
+      ctx.moveTo(cx, cy + sy * 36)
+      ctx.lineTo(cx, cy)
+      ctx.lineTo(cx + sx * 36, cy)
+      ctx.lineTo(cx + sx * 36, cy + sy * 16)
+      ctx.lineTo(cx + sx * 16, cy + sy * 16)
+      ctx.lineTo(cx + sx * 16, cy + sy * 28)
+      ctx.stroke()
+    })
+  } else if (style === 'anime') {
+    // 手绘赛璐璐双描边（墨黑硬边 + 暖奶油细框）
+    traceRoundedRect(ctx, 18, 18, 476, 476, 20)
+    ctx.strokeStyle = display.outerStroke
+    ctx.lineWidth = 10
+    ctx.stroke()
+    traceRoundedRect(ctx, 36, 36, 440, 440, 14)
+    ctx.strokeStyle = display.innerStroke
+    ctx.lineWidth = 4
+    ctx.stroke()
+  } else {
+    // 默认墨玉：切角鎏金双线 + 四角菱形微钉
+    traceChamferRect(ctx, 22, 22, 468, 468, 22)
+    ctx.strokeStyle = display.outerStroke
+    ctx.lineWidth = 7
+    ctx.stroke()
+    traceChamferRect(ctx, 44, 44, 424, 424, 15)
+    ctx.strokeStyle = display.innerStroke
+    ctx.lineWidth = 3
+    ctx.stroke()
+    ctx.fillStyle = display.outerStroke
+    ;[[66, 66], [446, 66], [66, 446], [446, 446]].forEach(([dx, dy]) => {
+      ctx.beginPath()
+      ctx.moveTo(dx, dy - 7)
+      ctx.lineTo(dx + 7, dy)
+      ctx.lineTo(dx, dy + 7)
+      ctx.lineTo(dx - 7, dy)
+      ctx.closePath()
+      ctx.fill()
+    })
+  }
+  ctx.restore()
+
+  // 3. 当前行动方光条
+  const activeSeat = props.currentPlayer >= 0 && props.currentPlayer < 4 ? props.currentPlayer : 0
+  const edges: readonly [number, number, number, number][] = [
+    [130, 468, 382, 468],
+    [468, 130, 468, 382],
+    [130, 44, 382, 44],
+    [44, 130, 44, 382],
   ]
-  const [x1, y1, x2, y2] = edges[edge]
-  ctx.strokeStyle = '#f2c75f'
-  ctx.shadowColor = '#e9b63d'
-  ctx.shadowBlur = 18
-  ctx.lineWidth = 15
+  const [x1, y1, x2, y2] = edges[activeSeat]!
+  ctx.save()
   ctx.lineCap = 'round'
-  ctx.beginPath()
-  ctx.moveTo(x1, y1)
-  ctx.lineTo(x2, y2)
-  ctx.stroke()
-  ctx.shadowBlur = 0
+  if (style === 'anime') {
+    // 赛璐璐硬边高光条（先墨黑描边，再主色填充，再亮边条）
+    ctx.strokeStyle = '#1e241f'
+    ctx.lineWidth = 20
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.lineTo(x2, y2)
+    ctx.stroke()
+    ctx.strokeStyle = display.activeBarColor
+    ctx.lineWidth = 13
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.lineTo(x2, y2)
+    ctx.stroke()
+    ctx.strokeStyle = 'rgba(255, 245, 224, .75)'
+    ctx.lineWidth = 3.5
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.lineTo(x2, y2)
+    ctx.stroke()
+  } else {
+    ctx.strokeStyle = display.activeBarColor
+    ctx.shadowColor = display.activeBarGlow
+    ctx.shadowBlur = style === 'llm' ? 24 : 18
+    ctx.lineWidth = style === 'llm' ? 12 : 14
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.lineTo(x2, y2)
+    ctx.stroke()
+    ctx.shadowBlur = 0
+    ctx.strokeStyle = 'rgba(255, 255, 255, .58)'
+    ctx.lineWidth = 3.5
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.lineTo(x2, y2)
+    ctx.stroke()
+  }
+  ctx.restore()
 
-  ctx.fillStyle = '#050706'
-  ctx.fillRect(142, 142, 228, 228)
-  ctx.strokeStyle = '#8a7345'
-  ctx.lineWidth = 3
-  ctx.strokeRect(142, 142, 228, 228)
+  // 4. 中央剩余牌数内屏
+  ctx.save()
+  if (style === 'happy' || style === 'anime') {
+    traceRoundedRect(ctx, 140, 140, 232, 232, style === 'happy' ? 28 : 16)
+  } else if (style === 'llm' || style === 'jade') {
+    traceChamferRect(ctx, 140, 140, 232, 232, style === 'llm' ? 22 : 14)
+  } else {
+    ctx.beginPath()
+    ctx.rect(140, 140, 232, 232)
+  }
+  ctx.fillStyle = display.innerBg
+  ctx.fill()
+  if (style === 'llm') {
+    ctx.save()
+    ctx.clip()
+    ctx.fillStyle = 'rgba(110, 214, 255, .055)'
+    for (let sy = 146; sy < 370; sy += 8) ctx.fillRect(140, sy, 232, 2)
+    ctx.restore()
+  }
+  ctx.strokeStyle = display.innerBorder
+  ctx.lineWidth = style === 'anime' ? 4 : 3
+  ctx.stroke()
+
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillStyle = '#f1ce67'
-  ctx.font = '700 120px Georgia, serif'
-  ctx.fillText(String(props.wallCount), 256, 262)
-  ctx.fillStyle = '#c8b47e'
-  ctx.font = '800 50px "Microsoft YaHei", serif'
-  ctx.fillText(windForSeat(2, props.dealerIndex), 256, 86)
-  ctx.fillText(windForSeat(1, props.dealerIndex), 424, 256)
-  ctx.fillText(windForSeat(0, props.dealerIndex), 256, 426)
-  ctx.fillText(windForSeat(3, props.dealerIndex), 86, 256)
+  ctx.font = display.countFont
+  if (style === 'anime') {
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 6
+    ctx.strokeStyle = '#1e241f'
+    ctx.strokeText(String(props.wallCount), 256, 260)
+  } else {
+    ctx.shadowColor = display.countGlow
+    ctx.shadowBlur = style === 'llm' ? 16 : 10
+  }
+  ctx.fillStyle = display.countColor
+  ctx.fillText(String(props.wallCount), 256, 260)
+  ctx.restore()
+
+  // 5. 四向风位文字（当家行动方高亮）
+  const winds: readonly { seat: number; x: number; y: number }[] = [
+    { seat: 2, x: 256, y: 88 },
+    { seat: 1, x: 424, y: 256 },
+    { seat: 0, x: 256, y: 424 },
+    { seat: 3, x: 88, y: 256 },
+  ]
+  ctx.save()
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.font = display.windFont
+  winds.forEach(({ seat, x, y }) => {
+    const isActive = seat === activeSeat
+    const text = windForSeat(seat, props.dealerIndex)
+    if (style === 'anime') {
+      ctx.lineJoin = 'round'
+      ctx.lineWidth = 4
+      ctx.strokeStyle = '#1e241f'
+      ctx.strokeText(text, x, y)
+      ctx.shadowBlur = 0
+    } else if (isActive) {
+      ctx.shadowColor = display.activeBarGlow
+      ctx.shadowBlur = 12
+    } else {
+      ctx.shadowBlur = 0
+    }
+    ctx.fillStyle = isActive ? display.activeWindColor : display.windColor
+    ctx.fillText(text, x, y)
+  })
+  ctx.restore()
   texture.needsUpdate = true
 }
 
@@ -819,8 +1149,18 @@ function addStaticMesh(geometry, material, x, y, z) {
 }
 
 function addTable() {
+  const microGrain = !options.animeTable && !options.surfaceTexture && theme.surfaceMicroGrain
+    ? makeSurfaceMicroGrainTexture(theme.surfaceMicroGrain.roughnessFloor)
+    : null
   const jade = own(tileMaterial({
     ...theme.table.jade,
+    ...(microGrain
+      ? {
+        bumpMap: microGrain,
+        bumpScale: theme.surfaceMicroGrain!.bumpScale,
+        roughnessMap: microGrain,
+      }
+      : {}),
     ...(options.surfaceTexture
       ? {
         map: theme.tableGuide
@@ -921,7 +1261,7 @@ function addTable() {
       ...woodFinish,
     }))
     const woodSide = own(tileMaterial({
-      color: 0x6b421f,
+      color: theme.woodTrimSideColor ?? 0x6b421f,
       roughness: .5,
       metalness: .05,
       clearcoat: .25,
@@ -984,32 +1324,63 @@ function addTable() {
       -1.65 + outerHalf,
     )
     trim.rotation.x = -Math.PI / 2
+  }
 
-    if (theme.edgeAccent) {
-      const accentMaterial = own(tileMaterial(theme.edgeAccentMaterial ?? {
-        ...theme.table.goldHighlight,
-        color: 0xe2c15f,
-        emissive: 0x4b350a,
-        emissiveIntensity: .32,
-        roughness: .3,
-        metalness: .82,
-        clearcoat: .26,
-        clearcoatRoughness: .24,
-      }))
-      const accentOffset = 11.98
-      const accentLength = 23.1
-      const accentY = .25
-      addStaticMesh(new THREE.BoxGeometry(accentLength, .06, .09), accentMaterial, 0, accentY, -1.65 - accentOffset)
-      addStaticMesh(new THREE.BoxGeometry(accentLength, .06, .09), accentMaterial, 0, accentY, -1.65 + accentOffset)
-      addStaticMesh(new THREE.BoxGeometry(.09, .06, accentLength), accentMaterial, -accentOffset, accentY, -1.65)
-      addStaticMesh(new THREE.BoxGeometry(.09, .06, accentLength), accentMaterial, accentOffset, accentY, -1.65)
+  // 包边嵌线与角饰：同时支持红木木框（黄铜金丝内嵌）与硬质包边主题差异化结构。
+  if (hasWideTrim && theme.edgeAccent) {
+    const accentMaterial = own(tileMaterial(theme.edgeAccentMaterial ?? {
+      ...theme.table.goldHighlight,
+      color: 0xe2c15f,
+      emissive: 0x4b350a,
+      emissiveIntensity: .32,
+      roughness: .3,
+      metalness: .82,
+      clearcoat: .26,
+      clearcoatRoughness: .24,
+    }))
+    const accentStyle = theme.edgeAccentStyle ?? (theme.woodTrim ? 'brass-inlay' : 'champagne')
+    const addRailSquare = (offset: number, length: number, width: number, height: number, y: number, material: TileMaterial) => {
+      addStaticMesh(new THREE.BoxGeometry(length, height, width), material, 0, y, -1.65 - offset)
+      addStaticMesh(new THREE.BoxGeometry(length, height, width), material, 0, y, -1.65 + offset)
+      addStaticMesh(new THREE.BoxGeometry(width, height, length), material, -offset, y, -1.65)
+      addStaticMesh(new THREE.BoxGeometry(width, height, length), material, offset, y, -1.65)
+    }
 
-      const ornamentGeometry = own(new THREE.TorusGeometry(.18, .035, 8, 18, Math.PI * 1.6))
-      ;[[-accentOffset, -1.65, Math.PI / 2], [accentOffset, -1.65, -Math.PI / 2], [0, -1.65 - accentOffset, 0], [0, -1.65 + accentOffset, Math.PI]].forEach(([x, z, rotation]) => {
-        const ornament = addStaticMesh(ornamentGeometry, accentMaterial, x, accentY + .025, z)
-        ornament.rotation.x = Math.PI / 2
-        ornament.rotation.z = rotation
+    if (accentStyle === 'double-jade') {
+      // 默认墨玉：外细亮金 + 内嵌暗金双层鎏金嵌线 + 四角切角金钉
+      const innerMaterial = own(tileMaterial(theme.edgeAccentSecondaryMaterial ?? theme.table.gold))
+      addRailSquare(12.1, 24.28, .085, .048, .244, accentMaterial)
+      addRailSquare(11.82, 23.7, .05, .034, .237, innerMaterial)
+      const studGeometry = own(new THREE.CylinderGeometry(.17, .21, .065, 8))
+      ;[[-11.96, -13.61], [11.96, -13.61], [-11.96, 10.31], [11.96, 10.31]].forEach(([x, z]) => {
+        const stud = addStaticMesh(studGeometry, accentMaterial, x, .252, z)
+        stud.rotation.y = Math.PI / 8
       })
+    } else if (accentStyle === 'brass-inlay') {
+      // 红木金丝：紧贴木框内沿的精致黄铜金丝内嵌线 + 四角方铜铆件
+      addRailSquare(11.82, 23.72, .072, .036, .238, accentMaterial)
+      const cornerBrass = own(new THREE.BoxGeometry(.34, .042, .34))
+      ;[[-11.82, -13.47], [11.82, -13.47], [-11.82, 10.17], [11.82, 10.17]].forEach(([x, z]) => {
+        addStaticMesh(cornerBrass, accentMaterial, x, .241, z)
+      })
+    } else if (accentStyle === 'tech-glow') {
+      // 大模型专属：科技冰蓝光导细线 + 四角节点块
+      addRailSquare(11.98, 24.02, .07, .044, .242, accentMaterial)
+      const nodeGeometry = own(new THREE.BoxGeometry(.26, .054, .26))
+      ;[[-11.98, -13.63], [11.98, -13.63], [-11.98, 10.33], [11.98, 10.33]].forEach(([x, z]) => {
+        const node = addStaticMesh(nodeGeometry, accentMaterial, x, .247, z)
+        node.rotation.y = Math.PI / 4
+      })
+    } else if (accentStyle === 'champagne') {
+      // 欢乐麻将：圆润明快香槟金嵌条 + 四角圆润金扣
+      addRailSquare(11.98, 23.96, .085, .046, .243, accentMaterial)
+      const capGeometry = own(new THREE.CylinderGeometry(.16, .18, .058, 16))
+      ;[[-11.98, -13.63], [11.98, -13.63], [-11.98, 10.33], [11.98, 10.33]].forEach(([x, z]) => {
+        addStaticMesh(capGeometry, accentMaterial, x, .249, z)
+      })
+    } else {
+      // 大模型二次元：保留克制暖香槟细线
+      addRailSquare(11.98, 23.1, .09, .05, .245, accentMaterial)
     }
   }
 

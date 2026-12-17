@@ -10,6 +10,7 @@ export interface TableSceneRenderProfile {
   readonly toneMapping: THREE.ToneMapping
   readonly exposure: number
   readonly fog: boolean
+  readonly fogColor?: number
   readonly hemisphere: {
     readonly skyColor: number
     readonly groundColor: number
@@ -20,6 +21,11 @@ export interface TableSceneRenderProfile {
     readonly intensity: number
     readonly position: readonly [number, number, number]
     readonly targetZ: number
+  }
+  readonly fillLight?: {
+    readonly color: number
+    readonly intensity: number
+    readonly position: readonly [number, number, number]
   }
   readonly areaLights?: readonly {
     readonly color: number
@@ -47,33 +53,71 @@ export interface TableSceneRenderProfile {
   }
 }
 
-/** 原牌桌渲染参数；非 llmAnime 主题继续使用，避免主题改造影响旧画面。 */
+const PBR_SHARED_CAMERA = { fov: 40, positionY: 19.6, positionZ: 13.4, lookAtZ: .1 } as const
+const PBR_SHARED_SHADOWS = {
+  mapType: THREE.PCFSoftShadowMap,
+  mapSize: 2048,
+  cameraSize: 16.5,
+  near: .5,
+  far: 45,
+  bias: -.00035,
+  normalBias: .02,
+  radius: 2.5,
+  blurSamples: 8,
+} as const
+
+/** 默认墨玉及 4 套 PBR 主题基准配置：轻长焦机位 + 立体明暗光照 + 2048 紧贴软阴影。 */
 export const DEFAULT_TABLE_SCENE_PROFILE: TableSceneRenderProfile = {
-  camera: { fov: 45, positionY: 17.2, positionZ: 11.8, lookAtZ: .4 },
+  camera: PBR_SHARED_CAMERA,
   toneMapping: THREE.ACESFilmicToneMapping,
-  exposure: .92,
+  exposure: .98,
   fog: true,
-  hemisphere: { skyColor: 0xf3e4ba, groundColor: 0x020b08, intensity: 1.65 },
-  keyLight: { color: 0xffdfa0, intensity: 3.8, position: [-7, 13, 9], targetZ: 0 },
-  shadows: {
-    mapType: THREE.PCFSoftShadowMap,
-    mapSize: 1024,
-    cameraSize: 18,
-    near: .5,
-    far: 500,
-    bias: -.0004,
-    normalBias: .02,
-    radius: 1,
-    blurSamples: 8,
-  },
+  fogColor: 0x04120c,
+  hemisphere: { skyColor: 0xf6eed6, groundColor: 0x061812, intensity: 1.02 },
+  keyLight: { color: 0xffe8be, intensity: 3.35, position: [-6.5, 16, 8.5], targetZ: -.6 },
+  fillLight: { color: 0xd8eadf, intensity: .42, position: [7.5, 9, 6.5] },
+  shadows: PBR_SHARED_SHADOWS,
+}
+
+export const HAPPY_MAHJONG_SCENE_PROFILE: TableSceneRenderProfile = {
+  camera: PBR_SHARED_CAMERA,
+  toneMapping: THREE.ACESFilmicToneMapping,
+  exposure: 1.02,
+  fog: true,
+  fogColor: 0x062028,
+  hemisphere: { skyColor: 0xfaf7e8, groundColor: 0x0c3440, intensity: 1.12 },
+  keyLight: { color: 0xfff0d4, intensity: 3.45, position: [-6.5, 16, 8.5], targetZ: -.6 },
+  fillLight: { color: 0xbceaf2, intensity: .48, position: [7.5, 9, 6.5] },
+  shadows: PBR_SHARED_SHADOWS,
+}
+
+export const ROSEWOOD_SCENE_PROFILE: TableSceneRenderProfile = {
+  camera: PBR_SHARED_CAMERA,
+  toneMapping: THREE.ACESFilmicToneMapping,
+  exposure: .96,
+  fog: true,
+  fogColor: 0x160704,
+  hemisphere: { skyColor: 0xffe7c8, groundColor: 0x240b06, intensity: .98 },
+  keyLight: { color: 0xffdfa8, intensity: 3.3, position: [-6.5, 16, 8.5], targetZ: -.6 },
+  fillLight: { color: 0xf2c69c, intensity: .42, position: [7.5, 9, 6.5] },
+  shadows: PBR_SHARED_SHADOWS,
+}
+
+export const LLM_SCENE_PROFILE: TableSceneRenderProfile = {
+  camera: PBR_SHARED_CAMERA,
+  toneMapping: THREE.ACESFilmicToneMapping,
+  exposure: .94,
+  fog: true,
+  fogColor: 0x040b22,
+  hemisphere: { skyColor: 0xe2eeff, groundColor: 0x050e28, intensity: 1.04 },
+  keyLight: { color: 0xebf3ff, intensity: 3.25, position: [-6.5, 16, 8.5], targetZ: -.6 },
+  fillLight: { color: 0x9cc8ff, intensity: .5, position: [7.5, 9, 6.5] },
+  shadows: PBR_SHARED_SHADOWS,
 }
 
 /**
- * 大模型二次元主题的低写实商业 3D 配置。
- *
- * 34° 偏长焦配合后移机位压缩左右牌山透视；暖色主光与较弱半球光拉开
- * 明暗层次，2048 软阴影负责把牌压回桌面。描边只保留很薄的一层，避免
- * 覆盖树脂牌边缘的清漆高光。
+ * 大模型二次元主题的 3D 配置（赛璐璐默认走 MeshToonMaterial + 方向性接触阴影；
+ * 关闭 animeTable 时仍保留低写实商业 3D、双面积光与 2048 VSM 软阴影回退）。
  */
 export const LLM_ANIME_SCENE_PROFILE: TableSceneRenderProfile = {
   camera: { fov: 40, positionY: 20.8, positionZ: 14, lookAtZ: -.2 },
@@ -111,15 +155,18 @@ export const LLM_ANIME_SCENE_PROFILE: TableSceneRenderProfile = {
     radius: 4,
     blurSamples: 16,
   },
-  outline: {
-    thickness: .00135,
-    color: [.10, .13, .10],
-    alpha: .34,
-  },
+}
+
+const SCENE_PROFILES_BY_THEME: Record<string, TableSceneRenderProfile> = {
+  jade: DEFAULT_TABLE_SCENE_PROFILE,
+  happyMahjong: HAPPY_MAHJONG_SCENE_PROFILE,
+  rosewood: ROSEWOOD_SCENE_PROFILE,
+  llm: LLM_SCENE_PROFILE,
+  llmAnime: LLM_ANIME_SCENE_PROFILE,
 }
 
 export function tableSceneRenderProfile(themeName: string | null | undefined): TableSceneRenderProfile {
-  return themeName === 'llmAnime' ? LLM_ANIME_SCENE_PROFILE : DEFAULT_TABLE_SCENE_PROFILE
+  return (themeName && SCENE_PROFILES_BY_THEME[themeName]) || DEFAULT_TABLE_SCENE_PROFILE
 }
 
 /**

@@ -22,6 +22,7 @@ import {
   resolveRoundResultPresentation,
   scoreDirection,
 } from '../../theme/themeEventPresentation'
+import { isWinActionType } from './fx/tableFxTokens'
 
 const MahjongTable3D = defineAsyncComponent(() => import('../MahjongTable3D.vue'))
 // 预热 3D 牌桌组件 chunk：首次开局时若等挂载才加载，WebGL 场景初始化会
@@ -170,18 +171,116 @@ const actionCueLabType = ref(actionCueLabParams?.get('actionCueLab') as TableAct
 const actionCueLabActor = ref(Math.min(3, Math.max(0, Number(actionCueLabParams?.get('actionCueSeat') ?? 0) || 0)))
 const actionCueLabId = ref(-1)
 const actionCueLabTypes: ReadonlySet<TableActionEvent['type']> = new Set([
-  'peng', 'chi', 'discard-gang', 'concealed-gang', 'added-gang', 'flower-gang', 'wind-kong',
-  'self-draw', 'discard-win', 'robbed-kong-win',
+  'peng', 'chi', 'facai',
+  'discard-gang', 'concealed-gang', 'added-gang', 'flower-gang', 'wind-kong',
+  'paofeng', 'dice-roll',
+  'self-draw', 'paofeng-win', 'caught-paofeng', 'straight-kong', 'dice-win',
+  'tianhu', 'dihu', 'discard-win', 'robbed-kong-win',
+  'draw',
 ])
 const winActionTypes: ReadonlySet<TableActionEvent['type']> = new Set([
-  'self-draw', 'discard-win', 'robbed-kong-win',
+  'self-draw', 'paofeng-win', 'caught-paofeng', 'straight-kong', 'dice-win',
+  'tianhu', 'dihu', 'discard-win', 'robbed-kong-win',
 ])
 const actionCueLabEvent = computed<TableActionEvent | null>(() => (
   actionCueLabType.value && actionCueLabTypes.has(actionCueLabType.value) && props.players[actionCueLabActor.value]
     ? { id: actionCueLabId.value, type: actionCueLabType.value, actorIndex: actionCueLabActor.value, sourceIndex: null, tile: 'p5', meldIndex: -1 }
     : null
 ))
-const presentedTableActionEvent = computed(() => props.tableActionEvent ?? actionCueLabEvent.value)
+
+// 非阻塞式流局收束演出：当 result.draw 落地时触发冷色流局 2D/3D 动效，不延后结算面板或修改对局阶段。
+const drawCueEvent = ref<TableActionEvent | null>(null)
+let drawCueSeq = -1000
+let drawCueTimer: ReturnType<typeof setTimeout> | undefined
+function clearDrawCue() {
+  if (drawCueTimer !== undefined) {
+    window.clearTimeout(drawCueTimer)
+    drawCueTimer = undefined
+  }
+  drawCueEvent.value = null
+}
+watch(
+  [() => Boolean(props.result?.draw), () => props.result?.presentationKey ?? props.result?.roundLabel ?? ''],
+  ([isDraw], previous) => {
+    const wasDraw = previous?.[0] ?? false
+    if (!isDraw) {
+      clearDrawCue()
+      return
+    }
+    if (wasDraw) return
+    if (props.tableActionEvent?.type === 'draw' || actionCueLabEvent.value?.type === 'draw') return
+    clearDrawCue()
+    drawCueEvent.value = {
+      id: --drawCueSeq,
+      type: 'draw',
+      actorIndex: 0,
+      sourceIndex: null,
+      tile: 'east',
+      meldIndex: -1,
+    }
+    const reduced = typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    drawCueTimer = window.setTimeout(clearDrawCue, reduced ? 520 : 1950)
+  },
+  { immediate: true },
+)
+
+// 二次元主题（llmAnime）：记录最近一次胡牌动作类型；在立绘先行特写结束、winEffect 激活时，
+// 同步拉起方案 A 斜切胡牌横幅，形成「立绘先行特写 → 方案 A 同步爆发」完整衔接。
+const lastWinActionEvent = ref<TableActionEvent | null>(null)
+watch(
+  () => props.tableActionEvent,
+  (event) => {
+    if (event && (winActionTypes.has(event.type) || isWinActionType(event.type))) {
+      lastWinActionEvent.value = event
+    }
+  },
+  { immediate: true },
+)
+watch(
+  [() => props.phase, () => props.winEffect, () => props.result],
+  ([phase, effect, result]) => {
+    if (phase === 'playing' && !effect && !result) {
+      lastWinActionEvent.value = null
+    }
+  },
+)
+
+function resolveWinActionTypeForAnimeClimax(effect: WinEffect, result: RoundResult | null): TableActionEvent['type'] {
+  if (lastWinActionEvent.value && lastWinActionEvent.value.actorIndex === effect.winnerIndex) {
+    return lastWinActionEvent.value.type
+  }
+  const winType = result && !result.draw ? result.winType : undefined
+  switch (winType) {
+    case 'paofeng': return 'paofeng-win'
+    case 'caught-paofeng': return 'caught-paofeng'
+    case 'straight-kong': return 'straight-kong'
+    case 'dice-kong': return 'dice-win'
+    case 'tianhu': return 'tianhu'
+    case 'dihu': return 'dihu'
+    case 'robbed-kong': return 'robbed-kong-win'
+    case 'discard': return 'discard-win'
+    case 'self-draw': return 'self-draw'
+    default: return effect.robbedKong ? 'robbed-kong-win' : 'self-draw'
+  }
+}
+
+const animeClimaxCueEvent = computed<TableActionEvent | null>(() => {
+  if (props.themeName !== 'llmAnime' || !props.winEffect || actionCueLabEvent.value) return null
+  const effect = props.winEffect
+  const type = resolveWinActionTypeForAnimeClimax(effect, props.result)
+  return {
+    id: 1_000_000 + effect.id,
+    type,
+    actorIndex: effect.winnerIndex,
+    sourceIndex: null,
+    tile: effect.tile,
+    meldIndex: -1,
+  }
+})
+
+const presentedTableActionEvent = computed(() => props.tableActionEvent ?? actionCueLabEvent.value ?? drawCueEvent.value)
 const presentedLlmBubbles = computed(() => bubbleLabEnabled
   ? {
       ...props.llmBubbles,
@@ -235,6 +334,7 @@ const setTableActionCueLab = (type: TableActionEvent['type'] | null, actorIndex 
 }
 if (import.meta.env.DEV) actionCueLabWindow.__setTableActionCueLab = setTableActionCueLab
 onBeforeUnmount(() => {
+  clearDrawCue()
   tableLoadRetry.dispose()
   if (actionCueLabWindow.__setTableActionCueLab === setTableActionCueLab) {
     delete actionCueLabWindow.__setTableActionCueLab
@@ -475,7 +575,7 @@ function onAvatarError(entry: GamePlayer) {
       :joker-tiles="jokerTiles" :wildcard-tiles="wildcardTiles"
       :win-effect="winEffect" :win-presentation="winPresentation" :deal-animation="dealAnimation"
       :opening-stage="openingStage" :dice-values="diceValues" :dealer-index="dealer" :dice-thrower-index="diceThrowerIndex"
-      :table-action-event="tableActionEvent"
+      :table-action-event="presentedTableActionEvent"
       :wall-break-index="wallBreakIndex"
       :flip-tile="flipTile"
       :flip-stack="flipStack"
@@ -567,9 +667,26 @@ function onAvatarError(entry: GamePlayer) {
     </Transition>
 
     <Transition name="table-action" mode="out-in">
-      <TableActionCue v-if="presentedTableActionEvent" :key="presentedTableActionEvent.id"
-        :event="presentedTableActionEvent" :player="players[presentedTableActionEvent.actorIndex]"
-        :position="seatPosition[presentedTableActionEvent.actorIndex]" :theme-name="themeName" />
+      <TableActionCue
+        v-if="presentedTableActionEvent"
+        :key="presentedTableActionEvent.id"
+        :event="presentedTableActionEvent"
+        :player="players[presentedTableActionEvent.actorIndex]"
+        :position="seatPosition[presentedTableActionEvent.actorIndex]"
+        :theme-name="themeName"
+        :force-scheme-a="presentedTableActionEvent.type === 'draw'"
+      />
+    </Transition>
+    <Transition name="table-action" mode="out-in">
+      <TableActionCue
+        v-if="animeClimaxCueEvent"
+        :key="`anime-climax-${animeClimaxCueEvent.id}`"
+        :event="animeClimaxCueEvent"
+        :player="players[animeClimaxCueEvent.actorIndex]"
+        :position="seatPosition[animeClimaxCueEvent.actorIndex]"
+        :theme-name="themeName"
+        :force-scheme-a="true"
+      />
     </Transition>
     <Transition name="announce">
       <div v-if="announcement" :key="announcement.id" class="announcement" :class="announcement.tone"><span>{{ announcement.text }}</span></div>
@@ -646,7 +763,7 @@ function onAvatarError(entry: GamePlayer) {
             <button v-if="userCanHu" class="action action-badge action-hu hu" data-action-role="major" @click="$emit('hu')"><b>胡</b></button>
           </template>
         </div>
-        <div v-if="(isUserTurn || actionPrompt) && turnSeconds > 0" class="turn-timer" :class="{ 'prompt-timer': actionPrompt }"><span>{{ turnSeconds }}</span></div>
+        <div v-if="(isUserTurn || actionPrompt) && turnSeconds > 0" class="turn-timer" :class="{ 'prompt-timer': actionPrompt, 'is-urgent': turnSeconds <= 5 }"><span>{{ turnSeconds }}</span></div>
       </div>
       <div v-if="showAutoPlay || canInteract" class="table-persistent-actions">
         <button v-if="showAutoPlay" type="button" class="action autoplay-action" data-action-role="secondary"
@@ -689,7 +806,7 @@ function onAvatarError(entry: GamePlayer) {
   .turn-action-row { position: relative; }
 }
 
-/* 翻钻指示牌（桌面右上角；桌面端始终完整显示） */
+/* 翻钻指示牌（桌面右上角；桌面端始终完整显示，完全接入五套主题令牌） */
 .flip-indicator {
   position: absolute;
   top: max(5%, calc(var(--safe-top) + var(--topbar-height) + var(--hud-gap)));
@@ -697,33 +814,55 @@ function onAvatarError(entry: GamePlayer) {
   z-index: 30;
   display: grid;
   gap: 5px;
-  padding: 7px 11px;
-  border-radius: 10px;
-  background: rgba(24, 18, 8, 0.78);
-  border: 1px solid rgba(212, 175, 55, 0.6);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+  padding: 7px 12px;
+  border-radius: 11px;
+  background: var(--theme-panel-glass, var(--theme-panel));
+  border: 1px solid var(--theme-border-strong, var(--theme-border));
+  box-shadow: var(--theme-card-shadow, 0 6px 20px rgba(0, 0, 0, 0.45));
+  backdrop-filter: blur(8px);
   cursor: default;
 }
 .flip-indicator-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
 }
 .flip-indicator-head > span {
-  font-size: 14px;
-  font-weight: 700;
-  color: #ffd966;
-  letter-spacing: 2px;
+  padding: 2px 6px;
+  border: 1px solid var(--theme-badge-border, var(--theme-border-subtle));
+  border-radius: 5px;
+  background: var(--theme-badge-bg, var(--theme-panel-elevated));
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--theme-accent-text);
+  letter-spacing: .12em;
+  line-height: 1.2;
 }
 .flip-indicator-head > .flip-joker-label {
-  margin-left: 6px;
-  color: #7ce6ff;
+  position: relative;
+  margin-left: 12px;
+  border-color: color-mix(in oklab, var(--theme-accent-secondary) 68%, var(--theme-border));
+  color: var(--theme-text);
+  background: color-mix(in oklab, var(--theme-accent-secondary) 24%, var(--theme-panel));
+}
+.flip-indicator-head > .flip-joker-label::before {
+  content: "→";
+  position: absolute;
+  left: -13px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--theme-accent-text);
+  font-size: 11px;
+  font-weight: 800;
+  opacity: .82;
+  pointer-events: none;
 }
 .flip-indicator-head > em {
   font-style: normal;
   font-size: 13px;
-  font-weight: 600;
-  color: #f3e5c3;
+  font-weight: 700;
+  color: var(--theme-text);
+  letter-spacing: .04em;
 }
 
 /* 移动端（窄屏/矮屏）：翻钻指示牌紧凑展示，不遮挡任何座位。 */
@@ -738,11 +877,14 @@ function onAvatarError(entry: GamePlayer) {
     min-height: 44px;
     max-width: calc(100cqw - var(--safe-left) - var(--safe-right) - 20px);
     gap: 2px;
-    padding: 3px 6px;
-    border-radius: 8px;
+    padding: 3px 7px;
+    border-radius: 9px;
+    backdrop-filter: none;
   }
-  .flip-indicator-head { min-width: 0; flex-wrap: nowrap; gap: 3px; }
-  .flip-indicator-head > span { font-size: 12px; letter-spacing: 1px; }
+  .flip-indicator-head { min-width: 0; flex-wrap: nowrap; gap: 4px; }
+  .flip-indicator-head > span { padding: 1px 4px; font-size: 11px; letter-spacing: .04em; }
+  .flip-indicator-head > .flip-joker-label { margin-left: 9px; }
+  .flip-indicator-head > .flip-joker-label::before { left: -10px; font-size: 10px; }
   .flip-indicator-head > .mahjong-tile.small {
     --tile-width: clamp(18px, 4.8vw, 22px);
     top: 0;
@@ -760,10 +902,13 @@ function onAvatarError(entry: GamePlayer) {
     min-height: 0;
     max-width: none;
     gap: 5px;
-    padding: 6px 10px;
-    border-radius: 10px;
+    padding: 7px 12px;
+    border-radius: 11px;
   }
-  .flip-indicator-head > span { font-size: 14px; letter-spacing: 2px; }
+  .flip-indicator-head { gap: 7px; }
+  .flip-indicator-head > span { padding: 2px 6px; font-size: 12px; letter-spacing: .12em; }
+  .flip-indicator-head > .flip-joker-label { margin-left: 12px; }
+  .flip-indicator-head > .flip-joker-label::before { left: -13px; font-size: 11px; }
   .flip-indicator-head > .mahjong-tile.small { --tile-width: clamp(20px, 2.15vw, 33px); }
   .flip-indicator-head > em { font-size: 13px; }
 }
@@ -776,15 +921,18 @@ function onAvatarError(entry: GamePlayer) {
   align-items: center;
   gap: 5px;
   padding: 10px 12px;
-  border: 1px solid rgba(212, 175, 55, .5);
+  border: 1px solid var(--theme-badge-border, var(--theme-border-subtle));
   border-radius: 10px;
-  background: rgba(4, 39, 28, .92);
+  background: var(--theme-badge-bg, var(--theme-panel-elevated));
+  box-shadow: 0 6px 16px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .1);
   cursor: pointer;
+  transition: transform .16s ease, border-color .16s ease, background .16s ease, box-shadow .16s ease;
 }
 .chi-picker-option:hover,
 .chi-picker-option:focus-visible {
-  border-color: #f4cb63;
-  background: rgba(13, 66, 45, .96);
+  border-color: var(--theme-accent);
+  background: color-mix(in oklab, var(--theme-accent) 16%, var(--theme-panel-elevated));
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .36), 0 0 0 1px color-mix(in oklab, var(--theme-accent) 42%, transparent);
   transform: translateY(-2px);
 }
 </style>

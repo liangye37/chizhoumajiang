@@ -122,4 +122,43 @@ describe('scripts/lan-server.mjs 局域网一体服回归验证', () => {
     wsA2.close()
     wsB.close()
   })
+
+  it('房主短时断连关闭后用原 peerId 重连时恢复 hostId，后续重进客机可识别原房主', async () => {
+    const url = `ws://127.0.0.1:${port}/signal`
+    const wsHost1 = await openWs(url)
+    const wsGuest1 = await openWs(url)
+
+    const welcomeHost1 = waitForMessage(wsHost1, (m) => m.type === 'welcome')
+    wsHost1.send(JSON.stringify({ type: 'join', roomId: 'LAN02', peerId: 'host-lan' }))
+    expect(await welcomeHost1).toMatchObject({ hostId: 'host-lan' })
+
+    const announceOk = waitForMessage(wsHost1, (m) => m.type === 'announce_ok')
+    wsHost1.send(JSON.stringify({ type: 'announce', meta: { hostPeerId: 'host-lan', mode: 'east' } }))
+    await announceOk
+
+    const welcomeGuest1 = waitForMessage(wsGuest1, (m) => m.type === 'welcome')
+    wsGuest1.send(JSON.stringify({ type: 'join', roomId: 'LAN02', peerId: 'guest-lan-1' }))
+    expect(await welcomeGuest1).toMatchObject({ hostId: 'host-lan' })
+
+    // 房主意外断开并触发服务端 close
+    const hostLeave = waitForMessage(wsGuest1, (m) => m.type === 'peer_leave' && m.peerId === 'host-lan')
+    wsHost1.close()
+    await hostLeave
+
+    // 房主静默重连后应重新置顶成为 hostId
+    const wsHost2 = await openWs(url)
+    const welcomeHost2 = waitForMessage(wsHost2, (m) => m.type === 'welcome')
+    wsHost2.send(JSON.stringify({ type: 'join', roomId: 'LAN02', peerId: 'host-lan' }))
+    expect(await welcomeHost2).toMatchObject({ hostId: 'host-lan', members: ['host-lan', 'guest-lan-1'] })
+
+    // 掉线客机随后重新加入房间，看到正确的 hostId
+    const wsGuest2 = await openWs(url)
+    const welcomeGuest2 = waitForMessage(wsGuest2, (m) => m.type === 'welcome')
+    wsGuest2.send(JSON.stringify({ type: 'join', roomId: 'LAN02', peerId: 'guest-lan-2' }))
+    expect(await welcomeGuest2).toMatchObject({ hostId: 'host-lan', members: ['host-lan', 'guest-lan-1', 'guest-lan-2'] })
+
+    wsHost2.close()
+    wsGuest1.close()
+    wsGuest2.close()
+  })
 })

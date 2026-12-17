@@ -814,4 +814,84 @@ describe('vibeLobby', () => {
       seats: [{ seat: 0, peerId: 'host-peer', nickname: '房主', avatar: '', ready: false, characterId: 'bad' }],
     })).toBe(false)
   })
+
+  it('房主：对局中旧连接已断开后，同 playerId 即使丢失 seatToken 也能通过重新加入房间找回原座位', () => {
+    const room = createMockVibeRoom(true)
+    const rosters: LobbySeat[][] = []
+    createHostLobby({
+      room, capacity: 4, hostNickname: '房主', hostAvatar: '',
+      isInMatch: () => true,
+      generateSeatToken: () => 'secret-token-1',
+      onRoster: (seats) => rosters.push(seats),
+      onStart: () => {},
+    })
+
+    room.emit('peer-old', { type: 'lobby_hello', nickname: '玩家1', avatar: '', playerId: 'user-1' })
+    room.emitPeer({ type: 'leave', id: 'peer-old' })
+
+    // 模拟意外中断后会话被清空，玩家通过「加入房间」重进（无 seatToken，仅携带持久化 playerId）
+    room.emit('peer-new', { type: 'lobby_hello', nickname: '玩家1', avatar: '', playerId: 'user-1' })
+
+    expect(rosters.at(-1)?.map((seat) => `${seat.seat}:${seat.peerId}`)).toEqual([
+      '0:host-peer', '1:peer-new',
+    ])
+    const reissuedToken = room.sent.filter(
+      (entry) => entry.to === 'peer-new' && (entry.message as { type?: string }).type === 'lobby_seat_token',
+    )
+    expect(reissuedToken).toHaveLength(1)
+  })
+
+  it('房主：对局中旧连接断开后，换浏览器/清缓存以原昵称重新加入可找回唯一离线座位，陌生人不会误占空 AI 座位', () => {
+    const room = createMockVibeRoom(true)
+    const rosters: LobbySeat[][] = []
+    let tokenSeq = 0
+    createHostLobby({
+      room, capacity: 4, hostNickname: '房主', hostAvatar: '',
+      isInMatch: () => true,
+      generateSeatToken: () => `tok-${++tokenSeq}`,
+      onRoster: (seats) => rosters.push(seats),
+      onStart: () => {},
+    })
+
+    room.emit('peer-old', { type: 'lobby_hello', nickname: '张三', avatar: '', playerId: 'user-old' })
+    room.emitPeer({ type: 'leave', id: 'peer-old' })
+
+    // 陌生昵称加入进行中的 2 人+2AI 对局：不得分配 seat 2，必须返回 lobby_error
+    room.emit('peer-stranger', { type: 'lobby_hello', nickname: '路人甲', avatar: '', playerId: 'user-stranger' })
+    expect(rosters.at(-1)?.map((seat) => `${seat.seat}:${seat.peerId}`)).toEqual([
+      '0:host-peer', '1:peer-old',
+    ])
+    expect(room.sent.find(
+      (entry) => entry.to === 'peer-stranger' && (entry.message as { type?: string }).type === 'lobby_error',
+    )?.message).toMatchObject({ type: 'lobby_error', code: 'MATCH_IN_PROGRESS' })
+
+    // 原玩家清空缓存后以原昵称重新加入：成功认领 seat 1 并轮换新 token
+    room.emit('peer-recovered', { type: 'lobby_hello', nickname: '张三', avatar: '', playerId: 'user-new' })
+    expect(rosters.at(-1)?.map((seat) => `${seat.seat}:${seat.peerId}`)).toEqual([
+      '0:host-peer', '1:peer-recovered',
+    ])
+    expect(room.sent.find(
+      (entry) => entry.to === 'peer-recovered' && (entry.message as { type?: string }).type === 'lobby_seat_token',
+    )?.message).toMatchObject({ type: 'lobby_seat_token', seat: 1, token: 'tok-2' })
+  })
+
+  it('客户端收到房主 lobby_error 时停止 hello 重试并回调 onError', () => {
+    vi.useFakeTimers()
+    const room = createMockVibeRoom(false)
+    const errors: Array<{ message: string; code: string }> = []
+    const client = createClientLobby({
+      room,
+      onRoster: () => {},
+      onStart: () => {},
+      onClosed: () => {},
+      onError: (message, code) => errors.push({ message, code }),
+    })
+    client.hello('路人甲')
+    room.emit('host-peer', { type: 'lobby_error', code: 'MATCH_IN_PROGRESS', message: '对局进行中' })
+    expect(errors).toEqual([{ code: 'MATCH_IN_PROGRESS', message: '对局进行中' }])
+    const helloBefore = room.sent.filter((s) => (s.message as { type?: string }).type === 'lobby_hello').length
+    vi.advanceTimersByTime(5000)
+    const helloAfter = room.sent.filter((s) => (s.message as { type?: string }).type === 'lobby_hello').length
+    expect(helloAfter).toBe(helloBefore)
+  })
 })

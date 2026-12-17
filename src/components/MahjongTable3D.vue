@@ -5,11 +5,13 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js'
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js'
 import { preloadTileImages, preloadedTileImages, tileBackUrl, type TileAssetTheme } from '../game/core/presentation/tileAssets'
-import type { TileType } from '../game/core/contracts/types'
+import type { TableActionType, TileType } from '../game/core/contracts/types'
 import { createAdaptiveQualityController, parseQualityOverride, QUALITY_LEVELS } from './table/three/adaptiveQuality'
 import { createDicePresenter } from './table/three/dicePresenter'
 import { createPerfHud } from './table/three/perfHud'
 import { createStaticTableScene } from './table/three/staticTableScene'
+import { createTableActionFxPresenter } from './table/three/tableActionFxPresenter'
+import { isWinActionType } from './table/fx/tableFxTokens'
 import {
   DEFAULT_TABLE_SCENE_PROFILE,
   applyDirectionalShadowProfile,
@@ -24,6 +26,7 @@ import { tableThemeByName, type TableTheme } from './table/three/tableTheme'
 import { createTileInstanceRenderer } from './table/three/tileInstanceRenderer'
 import { TABLE_LAYOUT } from '../game/core/presentation/tableLayout'
 import { createWinEffectPresenter } from './table/three/winEffectPresenter'
+import { winEffectVisualPreset } from './table/three/winEffectPresets'
 import { createTableTilePresenter } from './table/three/tableTilePresenter'
 import { tileMarkerFor } from './table/three/tileMarker'
 import type { TableProps } from './table/three/tableRenderTypes'
@@ -36,6 +39,7 @@ const props = withDefaults(defineProps<TableProps>(), {
   dealAnimation: () => ({ playerIndex: -1, count: 0, serial: 0 }),
   openingStage: null, diceValues: () => [1, 1], dealerIndex: 0, diceThrowerIndex: 0,
   tableActionEvent: null,
+  drawCueSerial: 0,
   flipBottomTaken: false,
   wallSlots: () => [],
   tingHintEnabled: false,
@@ -67,8 +71,11 @@ let destroyed = false
 let compilingShaders: Promise<unknown> | null = null
 let dynamicGroups = []
 let winEffectPresenter: ReturnType<typeof createWinEffectPresenter> | null = null
+let tableActionFxPresenter: ReturnType<typeof createTableActionFxPresenter> | null = null
 let dicePresenter: ReturnType<typeof createDicePresenter> | null = null
 let perfHud: ReturnType<typeof createPerfHud> | null = null
+let mountedThemeName: TileAssetTheme = 'jade'
+let pendingAnimeWinAction: TableActionType | null = null
 const staticResources = []
 const dynamicResources = []
 let tableScene: ReturnType<typeof createStaticTableScene>
@@ -250,6 +257,7 @@ function finishTableInstances() {
 let shadowLight: THREE.DirectionalLight | null = null
 let glossyMaterials = true
 let renderProfile: TableSceneRenderProfile = DEFAULT_TABLE_SCENE_PROFILE
+const WIN_EFFECT_BASELINE_EXPOSURE = .92
 
 // 共享牌体材质：写实档把满配 PBR 参数存入 userData，高负载时清零 clearcoat/specular/ior；
 // 二次元档（ToonMaterial）没有这些字段，track/apply 里按 instanceof 跳过。
@@ -293,6 +301,7 @@ function resize() {
   camera.aspect = width / Math.max(height, 1)
   camera.fov = responsiveCameraFov(renderProfile.camera.fov, camera.aspect)
   camera.updateProjectionMatrix()
+  tableActionFxPresenter?.setAspect(Math.max(1, camera.aspect))
   invalidate()
 }
 
@@ -328,12 +337,17 @@ function render(time = 0) {
     const diceActive = dicePresenter?.animate(time) ?? false
     const tilesActive = tableTiles.animate(time, scratchVector)
     const winFrame = winEffectPresenter?.animate(time)
+    const actionFxFrame = tableActionFxPresenter?.animate(time) ?? null
     if (winFrame) {
-      // 胡牌演出的 exposure 以旧牌桌 .92 为基准；主题只叠加同样的亮度变化，
-      // 不把 llmAnime 的主题基础曝光瞬间拉回旧值。
-      exposure = renderProfile.exposure + (winFrame.exposure - DEFAULT_TABLE_SCENE_PROFILE.exposure)
+      // 胡牌演出的 exposure 以 .92 为基准；各主题在此基础上叠加亮度变化，
+      // 结束后精确回到各自主题的基础曝光值。
+      exposure = renderProfile.exposure + (winFrame.exposure - WIN_EFFECT_BASELINE_EXPOSURE)
       cameraShakeX = winFrame.shakeX
       cameraShakeZ = winFrame.shakeZ
+    }
+    if (actionFxFrame) {
+      cameraShakeX = THREE.MathUtils.clamp(cameraShakeX + actionFxFrame.shakeX, -0.16, 0.16)
+      cameraShakeZ = THREE.MathUtils.clamp(cameraShakeZ + actionFxFrame.shakeZ, -0.16, 0.16)
     }
     renderer.toneMappingExposure = exposure
     const cameraPosition = tableCameraPosition(renderProfile, cameraShakeX, cameraShakeZ)
@@ -349,8 +363,9 @@ function render(time = 0) {
     }
     if (outlineEffect) outlineEffect.render(scene, camera)
     else renderer.render(scene, camera)
+    tableActionFxPresenter?.renderOverlay(renderer)
     renderedFrames += 1
-    keepGoing = diceActive || tilesActive || Boolean(winFrame) || dirty
+    keepGoing = diceActive || tilesActive || Boolean(winFrame) || Boolean(actionFxFrame) || dirty
   } finally {
     rendering = false
   }
@@ -365,6 +380,7 @@ onMounted(async () => {
   if (destroyed) return
 
   const activeThemeName = (props.themeName ?? new URLSearchParams(window.location.search).get('theme') ?? 'jade') as TileAssetTheme
+  mountedThemeName = activeThemeName
   // llmAnime 默认走二次元 cel；?animeTable=0 可强制关闭回退写实 PBR。
   animeTable = activeThemeName === 'llmAnime' && new URLSearchParams(window.location.search).get('animeTable') !== '0'
   const baseTheme = tableThemeByName(activeThemeName) ?? tableThemeByName('jade')
@@ -377,18 +393,23 @@ onMounted(async () => {
     : baseTheme
   renderProfile = tableSceneRenderProfile(activeThemeName)
 
-  // 真机性能：触屏设备把 llmAnime 的 VSM 2048 软阴影降为 PCFSoft 1024，
-  // 并用半球光+主光提亮来补偿去掉的面光（RectAreaLight LTC 极贵）。
-  if (isMobileLike && renderProfile.shadows.mapType === THREE.VSMShadowMap) {
+  // 真机性能：触屏设备把 2048 软阴影（含 VSM 与 PBR 2048 档）降为 PCFSoft 1024，
+  // 从而让 adaptiveQuality 在移动端走 1024 → 512 降档；VSM 档同时提亮半球光+主光补偿去掉的面光。
+  if (isMobileLike && (renderProfile.shadows.mapType === THREE.VSMShadowMap || renderProfile.shadows.mapSize > 1024)) {
+    const isVsm = renderProfile.shadows.mapType === THREE.VSMShadowMap
     renderProfile = {
       ...renderProfile,
-      hemisphere: { ...renderProfile.hemisphere, intensity: renderProfile.hemisphere.intensity * 1.5 },
-      keyLight: { ...renderProfile.keyLight, intensity: renderProfile.keyLight.intensity * 1.5 },
+      ...(isVsm
+        ? {
+          hemisphere: { ...renderProfile.hemisphere, intensity: renderProfile.hemisphere.intensity * 1.5 },
+          keyLight: { ...renderProfile.keyLight, intensity: renderProfile.keyLight.intensity * 1.5 },
+        }
+        : {}),
       shadows: {
         ...renderProfile.shadows,
         mapType: THREE.PCFSoftShadowMap,
         mapSize: 1024,
-        radius: 1,
+        radius: isVsm ? 1 : 1.5,
         blurSamples: 8,
       },
     }
@@ -407,8 +428,8 @@ onMounted(async () => {
   if (animeTable) {
     renderProfile = {
       ...renderProfile,
-      hemisphere: { ...renderProfile.hemisphere, intensity: 1.8 },
-      keyLight: { ...renderProfile.keyLight, intensity: 2.2 },
+      hemisphere: { ...renderProfile.hemisphere, intensity: 1.75 },
+      keyLight: { ...renderProfile.keyLight, intensity: 2.25 },
     }
   }
 
@@ -436,8 +457,8 @@ onMounted(async () => {
   renderer.setClearColor(0x050706, 0)
 
   scene = new THREE.Scene()
-  // 雾推到桌身之外（桌角最远约 30）：让整张桌（含对家远侧）都在雾区外，只让背景淡出。
-  scene.fog = renderProfile.fog ? new THREE.Fog(0x03100b, 32, 60) : null
+  // 雾推到桌身之外（桌角最远约 30）：让整张桌（含对家远侧）都在雾区外，按主题配色自然淡出。
+  scene.fog = renderProfile.fog ? new THREE.Fog(renderProfile.fogColor ?? 0x03100b, 32, 60) : null
   if (!cheapTable) {
     const pmremGenerator = new THREE.PMREMGenerator(renderer)
     const roomEnvironment = new RoomEnvironment()
@@ -473,6 +494,11 @@ onMounted(async () => {
   scene.add(keyLight)
   scene.add(keyLight.target)
   shadowLight = keyLight
+  if (renderProfile.fillLight && !cheapTable && !animeTable) {
+    const fillLight = new THREE.DirectionalLight(renderProfile.fillLight.color, renderProfile.fillLight.intensity)
+    fillLight.position.set(...renderProfile.fillLight.position)
+    scene.add(fillLight)
+  }
   const surfaceTexture = await loadTableSurfaceTexture(activeTheme)
   if (destroyed) return
   const tileBackTexture = await loadTileBackTexture(activeThemeName)
@@ -495,6 +521,7 @@ onMounted(async () => {
     trackTileMaterial,
     isGlossy: () => glossyMaterials,
     animeTable,
+    mobileLike: isMobileLike,
   })
   // 描边：二次元档依靠 cel 明暗与倒角勾边；后处理描边会产生「薄膜」壳，写实档仅保留轻薄描边。
   if (renderProfile.outline && !cheapTable && !animeTable && !isMobileLike) {
@@ -545,6 +572,8 @@ onMounted(async () => {
     scene,
     camera,
     props,
+    visual: winEffectVisualPreset(activeThemeName),
+    mobileLike: isMobileLike,
     tileLayerZ: TILE_LAYER_Z,
     dynamicGroups,
     own,
@@ -555,6 +584,12 @@ onMounted(async () => {
     sourceTileRotationOffset: tableTiles.sourceTileRotationOffset,
   }
   winEffectPresenter = createWinEffectPresenter(winEffectOptions)
+  tableActionFxPresenter = createTableActionFxPresenter({
+    scene,
+    camera,
+    mobileLike: isMobileLike,
+    tileLayerZ: TILE_LAYER_Z,
+  })
   dicePresenter = createDicePresenter({
     scene,
     own,
@@ -680,6 +715,48 @@ watch(() => props.currentPlayer, () => {
   invalidate()
 })
 
+watch(() => props.tableActionEvent?.id, () => {
+  const event = props.tableActionEvent
+  if (!event) return
+  if (isWinActionType(event.type)) {
+    pendingAnimeWinAction = event.type
+    // llmAnime 主题保留 2s 二次元立绘先导，待 winEffect 就绪时再触发高潮 3D 爆发。
+    if (mountedThemeName === 'llmAnime') return
+  }
+  tableActionFxPresenter?.triggerAction({
+    type: event.type,
+    seat: event.actorIndex,
+    localSeat: props.localSeat,
+    themeName: props.themeName ?? mountedThemeName,
+  })
+  invalidate()
+})
+
+watch(() => props.winEffect?.id, () => {
+  const effect = props.winEffect
+  if (!effect || mountedThemeName !== 'llmAnime') return
+  const winType = pendingAnimeWinAction ?? 'self-draw'
+  pendingAnimeWinAction = null
+  tableActionFxPresenter?.triggerAction({
+    type: winType,
+    seat: effect.winnerIndex,
+    localSeat: props.localSeat,
+    themeName: props.themeName ?? mountedThemeName,
+    reducedMotion: effect.reducedMotion,
+    // llmAnime 高潮阶段与 winEffectPresenter 同步启动，Q4C+Q5C 火花与游丝由 winEffectPresenter 统一承载避免叠层。
+    skipTrails: true,
+  })
+  invalidate()
+})
+
+watch(() => props.drawCueSerial, (serial) => {
+  if (!serial || serial <= 0) return
+  tableActionFxPresenter?.triggerDraw({
+    themeName: props.themeName ?? mountedThemeName,
+  })
+  invalidate()
+})
+
 onBeforeUnmount(() => {
   destroyed = true
   cleanupContextListeners?.()
@@ -703,6 +780,8 @@ onBeforeUnmount(() => {
    * 宁可少释放一次，也不要抛异常打断整页。
    */
   const teardown = () => {
+    tableActionFxPresenter?.dispose()
+    tableActionFxPresenter = null
     if (scene) clearDynamicScene()
     staticResources.forEach((resource) => resource.dispose?.())
     target?.dispose()

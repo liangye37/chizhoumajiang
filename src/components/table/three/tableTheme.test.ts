@@ -51,10 +51,27 @@ describe('大模型专属牌桌主题', () => {
   })
 })
 
+describe('五主题中控台、微 AO 与结构分化', () => {
+  it('五套主题均具备独立 3D 中控台视觉配置与牌体边缘微 AO', () => {
+    const frameStyles = Object.values(TABLE_THEMES).map((theme) => theme.machineDisplay?.frameStyle)
+    expect(new Set(frameStyles).size).toBe(5)
+    for (const theme of Object.values(TABLE_THEMES)) {
+      expect(theme.machineDisplay).toBeDefined()
+      expect(theme.machineDisplay?.countFont).not.toMatch(/\bGeorgia\b/i)
+      expect(theme.tileAoIntensity).toBeGreaterThanOrEqual(.24)
+      expect(theme.tileFaceGradient).toHaveLength(3)
+    }
+  })
+})
+
 describe('红木金丝牌桌主题', () => {
-  it('牌背使用与红木协调的暗红漆面', () => {
-    expect(rosewoodTheme.tileBackGradient).toEqual(['#8e3f2e', '#6d2a20', '#46170f'])
-    expect(rosewoodTheme.tile.faceSide.color).toBe(0x7e3023)
+  it('启用程序红木年轮包边、黄铜金丝嵌线与绛红漆背', () => {
+    expect(rosewoodTheme.woodTrim).toBe(true)
+    expect(rosewoodTheme.woodTrimColors).toEqual(['#853c25', '#642817', '#44190d'])
+    expect(rosewoodTheme.edgeAccent).toBe(true)
+    expect(rosewoodTheme.edgeAccentStyle).toBe('brass-inlay')
+    expect(rosewoodTheme.tileBackGradient).toEqual(['#96402d', '#70291e', '#48150d'])
+    expect(rosewoodTheme.tile.faceSide.color).toBe(0x843123)
     expect(rosewoodTheme.tile.faceSide.color).not.toBe(defaultTableTheme.tile.faceSide.color)
   })
 })

@@ -21,23 +21,60 @@ interface TileInstanceRendererOptions {
 
 const TILE_BASE_OFFSET = new THREE.Matrix4().makeTranslation(0, -.06, 0)
 const TILE_CAP_OFFSET = new THREE.Matrix4().makeTranslation(0, .13, 0)
+const UP_AXIS = new THREE.Vector3(0, 1, 0)
+const SHADOW_X_AXIS = new THREE.Vector3()
+const SHADOW_YAW_QUAT = new THREE.Quaternion()
 export const CONTACT_SHADOW_QUAT = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0))
 // 主光在左上（[-4,22,6]），接触阴影应偏向右后（+x、-z），而不是正中心对称的一圈。
-export const CONTACT_SHADOW_OFFSET_X = 0.18
-export const CONTACT_SHADOW_OFFSET_Z = -0.18
+export const CONTACT_SHADOW_OFFSET_X = 0.16
+export const CONTACT_SHADOW_OFFSET_Z = -0.16
 
-// 牌下柔和贴片阴影：中央平铺暗色矩形、四周模糊渐隐（贴片，不是径向圆圈）。
+/**
+ * 提取牌体在水平桌面（XZ 平面）上的朝向角，构造与左右/上下座位牌体对齐的接触阴影四元数。
+ * 通过投影牌体局部 +X 轴（牌宽方向）避免立牌绕 X 旋转 -90° 时的欧拉万向锁。
+ */
+export function contactShadowQuaternionForTile(
+  tileQuaternion: THREE.Quaternion,
+  target = new THREE.Quaternion(),
+): THREE.Quaternion {
+  SHADOW_X_AXIS.set(1, 0, 0).applyQuaternion(tileQuaternion)
+  const horizontalLenSq = SHADOW_X_AXIS.x * SHADOW_X_AXIS.x + SHADOW_X_AXIS.z * SHADOW_X_AXIS.z
+  const yaw = horizontalLenSq > 1e-6 ? Math.atan2(-SHADOW_X_AXIS.z, SHADOW_X_AXIS.x) : 0
+  SHADOW_YAW_QUAT.setFromAxisAngle(UP_AXIS, yaw)
+  return target.copy(SHADOW_YAW_QUAT).multiply(CONTACT_SHADOW_QUAT)
+}
+
+// 牌下双层软芯接触阴影：鼠尾草暗绿 #1b2920（外晕 0.11 + 核心 0.26），消除纯黑脏灰与牌体发飘感。
 export function makeContactShadowTexture() {
   const size = 128
   const canvas = document.createElement('canvas')
   canvas.width = size
   canvas.height = size
   const ctx = canvas.getContext('2d')!
-  ctx.fillStyle = 'rgba(0,0,0,.10)'
-  ctx.filter = 'blur(14px)'
-  const inset = size * .12
-  ctx.fillRect(inset, inset, size - inset * 2, size - inset * 2)
-  ctx.filter = 'none'
+  const drawRoundedShadow = (inset: number, radius: number, fillStyle: string, blurPx: number) => {
+    const x = inset
+    const y = inset
+    const w = size - inset * 2
+    const h = size - inset * 2
+    ctx.save()
+    ctx.filter = `blur(${blurPx}px)`
+    ctx.fillStyle = fillStyle
+    ctx.beginPath()
+    ctx.moveTo(x + radius, y)
+    ctx.lineTo(x + w - radius, y)
+    ctx.quadraticCurveTo(x + w, y, x + w, y + radius)
+    ctx.lineTo(x + w, y + h - radius)
+    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h)
+    ctx.lineTo(x + radius, y + h)
+    ctx.quadraticCurveTo(x, y + h, x, y + h - radius)
+    ctx.lineTo(x, y + radius)
+    ctx.quadraticCurveTo(x, y, x + radius, y)
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+  }
+  drawRoundedShadow(size * .13, size * .11, 'rgba(27, 41, 32, .11)', 12)
+  drawRoundedShadow(size * .22, size * .08, 'rgba(27, 41, 32, .26)', 6)
   return new THREE.CanvasTexture(canvas)
 }
 
@@ -68,6 +105,7 @@ export function createTileInstanceRenderer(options: TileInstanceRendererOptions)
   const scaleVector = new THREE.Vector3()
   const shadowMatrix = new THREE.Matrix4()
   const shadowPosition = new THREE.Vector3()
+  const shadowQuaternion = new THREE.Quaternion()
   const shadowScale = new THREE.Vector3()
 
   function createCap(topMaterial: THREE.Material, geometry: THREE.BufferGeometry) {
@@ -174,8 +212,9 @@ export function createTileInstanceRenderer(options: TileInstanceRendererOptions)
     capMesh.instanceMatrix.needsUpdate = true
     if (shadowMesh && options.contactShadowY != null) {
       shadowPosition.set(position.x + CONTACT_SHADOW_OFFSET_X, options.contactShadowY, position.z + CONTACT_SHADOW_OFFSET_Z)
+      contactShadowQuaternionForTile(quaternion, shadowQuaternion)
       shadowScale.setScalar(scale)
-      shadowMatrix.compose(shadowPosition, CONTACT_SHADOW_QUAT, shadowScale)
+      shadowMatrix.compose(shadowPosition, shadowQuaternion, shadowScale)
       shadowMesh.setMatrixAt(baseIndex, shadowMatrix)
       shadowMesh.instanceMatrix.needsUpdate = true
     }

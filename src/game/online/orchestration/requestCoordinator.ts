@@ -201,9 +201,13 @@ export function createRequestCoordinator({
     requestGeneration += 1
   }
 
-  function reset() {
+  function reset(options?: { clearAuthority?: boolean }) {
     clearCountdown()
     clearPending()
+    if (options?.clearAuthority) {
+      authorityEpoch = null
+      highestRequestSeq = -1
+    }
   }
 
   function acceptAuthorityEpoch(epoch?: string): boolean {

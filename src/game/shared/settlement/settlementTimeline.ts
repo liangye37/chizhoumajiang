@@ -241,6 +241,7 @@ export function createSettlementTimeline<E extends SettlementEndOptions, S exten
 
     const startWinCue = () => {
       if (serial !== currentSerial) return
+      state.announcement.value = null
       options.showTableAction(tableAction.type, winnerIndex, tableAction.sourceIndex, winTile, -1)
       const winSound = isDiscardWin
         ? 'hu.mp3'

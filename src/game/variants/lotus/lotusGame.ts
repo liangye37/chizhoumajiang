@@ -31,6 +31,7 @@ import type { PlayerSeed } from '../../shared/runtime/localOpening'
 import { resolveAnimeAudioPolicy } from '../../core/presentation/animeAudioPolicy'
 import {
   ANIME_ACTION_FALLBACK_AUDIO,
+  hasAnimeActionVoice,
   type AnimeFixedTtsExecutor,
   type AnimeSeat,
 } from '../../llm/animeFixedTtsExecutor'
@@ -170,6 +171,7 @@ export function useLotusGame({
   )
   const playAnimeAction = (event: TableActionEvent) => {
     if (!animeFixedTts || !usesAnimeFixedActionVoice()) return
+    if (!hasAnimeActionVoice(event.type)) return
     const actor = state.players[event.actorIndex]
     if (!actor || event.actorIndex < 0 || event.actorIndex > 3) return
     void animeFixedTts.executeAction({

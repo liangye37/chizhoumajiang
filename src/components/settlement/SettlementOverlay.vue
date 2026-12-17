@@ -82,6 +82,7 @@ const resultKindLabCandidate = import.meta.env.DEV
   : null
 const resultKindLabValues = new Set<RoundResultPresentationKind>([
   'draw', 'self-draw', 'discard', 'robbed-kong', 'tianhu', 'dihu',
+  'paofeng', 'caught-paofeng', 'dice-kong', 'straight-kong',
 ])
 const resultKindLab = ref(resultKindLabCandidate && resultKindLabValues.has(resultKindLabCandidate)
   ? resultKindLabCandidate
@@ -148,6 +149,7 @@ if (import.meta.env.DEV) resultKindLabWindow.__setRoundResultKindLab = setRoundR
 const setFinalRankingLab = (active: boolean) => { finalRankingLab.value = Boolean(active) }
 if (import.meta.env.DEV) resultKindLabWindow.__setFinalRankingLab = setFinalRankingLab
 onBeforeUnmount(() => {
+  stopScoreRoll()
   if (resultKindLabWindow.__setRoundResultKindLab === setRoundResultKindLab) {
     delete resultKindLabWindow.__setRoundResultKindLab
   }
@@ -161,6 +163,67 @@ const resultPresentation = computed(() => {
     ? resolveRoundResultPresentation({ draw: true })
     : resolveRoundResultPresentation({ winType: resultKindLab.value })
 })
+
+// 方案 A 单局结算分层入场：总倍数与总得分平滑滚数（恢复态 / reduced-motion / 流局直接显示终值）
+const targetMultiplier = computed(() => roundResult.value?.totalMultiplier ?? roundResult.value?.multiplier ?? 0)
+const targetTotalWon = computed(() => roundResult.value?.totalWon ?? (roundResult.value?.points ?? 0) * 3)
+const displayedMultiplier = ref(targetMultiplier.value)
+const displayedTotalWon = ref(targetTotalWon.value)
+let scoreRollRaf = 0
+
+function stopScoreRoll() {
+  if (scoreRollRaf) {
+    cancelAnimationFrame(scoreRollRaf)
+    scoreRollRaf = 0
+  }
+}
+
+function prefersReducedMotion() {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+watch(
+  [roundKey, () => props.resultVisible, showRanking, targetMultiplier, targetTotalWon],
+  ([key, visible, ranking, mult, won]) => {
+    stopScoreRoll()
+    const skipRoll = !key
+      || !visible
+      || ranking
+      || resultPresentation.value.kind === 'draw'
+      || restoredSettlement.value
+      || prefersReducedMotion()
+    if (skipRoll) {
+      displayedMultiplier.value = mult
+      displayedTotalWon.value = won
+      return
+    }
+    displayedMultiplier.value = mult > 0 ? 1 : 0
+    displayedTotalWon.value = 0
+    const startedAt = performance.now()
+    const tick = (now: number) => {
+      const elapsed = now - startedAt
+      const multT = Math.min(1, Math.max(0, (elapsed - 100) / 290))
+      const multEase = 1 - (1 - multT) ** 3
+      displayedMultiplier.value = mult > 0 ? Math.max(1, Math.round(mult * multEase)) : 0
+
+      const wonT = Math.min(1, Math.max(0, (elapsed - 140) / 440))
+      const wonEase = 1 - (1 - wonT) ** 3
+      displayedTotalWon.value = Math.round(won * wonEase)
+
+      if (wonT < 1 || multT < 1) {
+        scoreRollRaf = requestAnimationFrame(tick)
+      } else {
+        displayedMultiplier.value = mult
+        displayedTotalWon.value = won
+        scoreRollRaf = 0
+      }
+    }
+    scoreRollRaf = requestAnimationFrame(tick)
+  },
+  { immediate: true },
+)
 
 /** 胡牌者相对庄家的座位：0=庄家(A) / 1=下家(B) / 2=对家(C) / 3=上家(D)。 */
 const relativeSeat = computed<0 | 1 | 2 | 3>(() => {
@@ -193,19 +256,19 @@ const relativeSeat = computed<0 | 1 | 2 | 3>(() => {
         :data-result-source="resultKindLab ? 'lab' : 'game'"
       >
         <h2 :id="titleId">{{ roundResult.roundLabel }} · {{ resultPresentation.label }}</h2>
-        <div v-if="resultPresentation.kind !== 'draw'" class="score-total"><span>总倍数</span><strong>×{{ roundResult.totalMultiplier ?? roundResult.multiplier }}</strong><em>+{{ roundResult.totalWon ?? (roundResult.points ?? 0) * 3 }} 分</em></div>
+        <div v-if="resultPresentation.kind !== 'draw'" class="score-total"><span>总倍数</span><strong>×{{ displayedMultiplier }}</strong><em>+{{ displayedTotalWon }} 分</em></div>
         <div v-if="resultPresentation.kind !== 'draw' && roundResult.details?.length" class="score-details">
-          <span v-for="detail in roundResult.details" :key="detail.label">
+          <span v-for="(detail, detailIdx) in roundResult.details" :key="detail.label" :style="{ '--stagger': detailIdx }">
             {{ detail.label }} <b v-if="detail.points != null">+{{ detail.points }} 分</b><b v-else-if="detail.multiplier != null">×{{ detail.multiplier }}</b>
           </span>
         </div>
         <div v-if="resultPresentation.kind !== 'draw' && roundResult.horses?.length" class="horse-area">
           <div>
-            <MahjongTile v-for="(tile, index) in roundResult.horses" :key="index" :tile="tile" :joker-tiles="jokerTiles" :wildcard-tiles="wildcardTiles" :replace-red-with-joker="tingHintEnabled" :theme-name="themeName" :class="{ 'horse-hit': isHorseForSeat(tile, relativeSeat) }" small disabled />
+            <MahjongTile v-for="(tile, index) in roundResult.horses" :key="index" :tile="tile" :joker-tiles="jokerTiles" :wildcard-tiles="wildcardTiles" :replace-red-with-joker="tingHintEnabled" :theme-name="themeName" :class="{ 'horse-hit': isHorseForSeat(tile, relativeSeat) }" :style="{ '--stagger': index }" small disabled />
           </div>
         </div>
         <div class="round-rankings">
-          <article v-for="entry in roundResult.scoreChanges" :key="entry.playerIndex" :class="{ winner: entry.playerIndex === roundResult.winnerIndex }" :style="animeEntryStyle(entry)">
+          <article v-for="(entry, rankIdx) in roundResult.scoreChanges" :key="entry.playerIndex" :class="{ winner: entry.playerIndex === roundResult.winnerIndex }" :style="[animeEntryStyle(entry), { '--stagger': rankIdx }]">
             <strong class="rank-number">{{ entry.rank }}<small>位</small></strong>
             <img :src="displayedAvatar(entry)" :alt="`${entry.name}头像`" @error="onAvatarError(entry)" />
             <span class="player-line">
@@ -273,3 +336,78 @@ const relativeSeat = computed<0 | 1 | 2 | 3>(() => {
     @click="$emit('nextRound')"
   ><template v-if="waitingNextRound">等待其他玩家确定...</template><template v-else>继续<template v-if="continueCountdown > 0"> ({{ continueCountdown }})</template></template></button>
 </template>
+
+
+<style scoped>
+/* ── 方案 A 单局结算分层入场（仅作用于 .round-settlement entering；不触及 .final-board 最终排名） ── */
+@media (prefers-reduced-motion: no-preference) {
+  .round-settlement[data-settlement-state="entering"]:not(.is-restored) .settlement-card {
+    animation: sc-settle-slash-in .46s cubic-bezier(.14, .92, .22, 1) both;
+  }
+  .round-settlement[data-settlement-state="entering"]:not(.is-restored) .score-total {
+    animation: sc-settle-total-in .42s .1s cubic-bezier(.16, .92, .24, 1) backwards;
+  }
+  .round-settlement[data-settlement-state="entering"]:not(.is-restored) .score-total strong {
+    display: inline-block;
+    animation: sc-settle-mult-pop .52s .14s cubic-bezier(.16, .94, .24, 1.18) backwards;
+  }
+  .round-settlement[data-settlement-state="entering"]:not(.is-restored) .score-details span {
+    animation: sc-settle-pill-in .34s calc(160ms + var(--stagger, 0) * 55ms) cubic-bezier(.16, .9, .24, 1) backwards;
+  }
+  .round-settlement[data-settlement-state="entering"]:not(.is-restored) .horse-area :deep(.mahjong-tile) {
+    animation: sc-settle-horse-flip .42s calc(240ms + var(--stagger, 0) * 70ms) cubic-bezier(.16, .92, .24, 1.1) backwards;
+  }
+  .round-settlement[data-settlement-state="entering"]:not(.is-restored) .round-rankings article {
+    animation: sc-settle-row-slide .38s calc(260ms + var(--stagger, 0) * 65ms) cubic-bezier(.16, .9, .24, 1) backwards;
+  }
+}
+
+.round-settlement.is-restored .settlement-card,
+.round-settlement.is-restored .score-total,
+.round-settlement.is-restored .score-total strong,
+.round-settlement.is-restored .score-details span,
+.round-settlement.is-restored .horse-area :deep(.mahjong-tile),
+.round-settlement.is-restored .round-rankings article {
+  animation: none !important;
+  animation-delay: 0s !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .round-settlement .settlement-card,
+  .round-settlement .score-total,
+  .round-settlement .score-total strong,
+  .round-settlement .score-details span,
+  .round-settlement .horse-area :deep(.mahjong-tile),
+  .round-settlement .round-rankings article {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@keyframes sc-settle-slash-in {
+  0% { opacity: 0; transform: translateX(-44px) skewX(-4deg) scale(.94); }
+  62% { opacity: 1; transform: translateX(4px) skewX(0deg) scale(1.01); }
+  100% { opacity: 1; transform: translateX(0) skewX(0deg) scale(1); }
+}
+@keyframes sc-settle-total-in {
+  0% { opacity: 0; transform: translateY(10px) scale(.94); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes sc-settle-mult-pop {
+  0% { opacity: 0; transform: scale(.64); }
+  62% { opacity: 1; transform: scale(1.12); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes sc-settle-pill-in {
+  from { opacity: 0; transform: translateY(10px) scale(.92); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes sc-settle-horse-flip {
+  0% { opacity: 0; transform: perspective(400px) rotateY(76deg) scale(.86); }
+  100% { opacity: 1; transform: perspective(400px) rotateY(0deg) scale(1); }
+}
+@keyframes sc-settle-row-slide {
+  from { opacity: 0; transform: translateX(22px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+</style>

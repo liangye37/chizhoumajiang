@@ -37,6 +37,7 @@ export function createKongActionExecutor(options: KongActionExecutorOptions) {
     options.showTableAction('concealed-gang', playerIndex, null, tile, player.melds.length - 1)
     options.showScoreFlow(options.scoreKong(state.players, playerIndex, 'concealed'))
     if (!isLocalLlmSeat(playerIndex)) options.playSound('gang.mp3')
+    options.playSound('sounds/angang_rainy.wav', 0.72)
     if (!noContinue) options.later(() => { options.beginTurn(playerIndex, { fromTail: true }) }, 350)
   }
   function declareAddedKong(playerIndex: number, meldIndex: number, tile: TileType) {

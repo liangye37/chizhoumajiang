@@ -58,11 +58,14 @@ describe('transientEventPresenter', () => {
     expect(state.tableActionEvent.value).toBeNull()
 
     setOpening(false)
+    presenter.announce('可抢杠胡', 'red')
+    expect(state.announcement.value?.text).toBe('可抢杠胡')
     presenter.handleTableAction({
       kind: 'table_action',
       event: { id: 2, type: 'self-draw', actorIndex: 2, sourceIndex: 1, tile: 'p5', meldIndex: -1 },
     })
     expect(state.tableActionEvent.value?.type).toBe('self-draw')
+    expect(state.announcement.value).toBeNull()
     expect(playSound).not.toHaveBeenCalled()
   })
 

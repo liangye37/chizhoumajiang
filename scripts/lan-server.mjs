@@ -276,7 +276,23 @@ function attachSignaling(ws) {
         room = { members: new Map(), meta: null }
         rooms.set(roomId, room)
       }
-      room.members.set(peerId, ws)
+      const prevWs = room.members.get(peerId)
+      const replaced = Boolean(prevWs && prevWs !== ws)
+      if (replaced) {
+        // 同 peerId 静默重连时原地替换并保留原加入顺序（房主不丢房主位）
+        room.members.set(peerId, ws)
+        try { prevWs.close() } catch {}
+      } else if (
+        room.meta
+        && typeof room.meta === 'object'
+        && room.meta.hostPeerId === peerId
+        && room.members.size > 0
+      ) {
+        // 原房主短时断连后重连（旧连接已先触发 close）：重新置顶恢复房主身份
+        room.members = new Map([[peerId, ws], ...room.members.entries()])
+      } else {
+        room.members.set(peerId, ws)
+      }
       ws.send({
         type: 'welcome',
         peerId,
@@ -285,7 +301,9 @@ function attachSignaling(ws) {
         members: [...room.members.keys()],
         relay: true,
       })
-      broadcast(room, { type: 'peer_join', peerId }, peerId)
+      if (!replaced) {
+        broadcast(room, { type: 'peer_join', peerId }, peerId)
+      }
       return
     }
 

@@ -13,12 +13,18 @@ describe('主题表现合同', () => {
       .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
       .reduce((sum, value, i) => sum + value * [.2126, .7152, .0722][i]!, 0)
     for (const name of TABLE_THEME_NAMES) {
-      const palette = THEME_PRESENTATIONS[name].palette
+      const { palette, craft } = THEME_PRESENTATIONS[name]
       for (const foreground of ['text', 'textMuted', 'accentText', 'positive', 'negative', 'warning'] as const) {
         for (const background of ['panel', 'panelElevated', 'surface'] as const) {
           const a = luminance(palette[foreground]), b = luminance(palette[background])
           expect((Math.max(a, b) + .05) / (Math.min(a, b) + .05), `${name}: ${foreground}/${background}`).toBeGreaterThanOrEqual(4.5)
         }
+      }
+      const ctaStops = craft.ctaBg.match(/#[0-9a-fA-F]{6}/g) ?? []
+      expect(ctaStops.length, `${name}: ctaBg stops`).toBeGreaterThan(0)
+      for (const stop of ctaStops) {
+        const a = luminance(craft.ctaText), b = luminance(stop)
+        expect((Math.max(a, b) + .05) / (Math.min(a, b) + .05), `${name}: ctaText/${stop}`).toBeGreaterThanOrEqual(4.5)
       }
     }
   })
@@ -34,6 +40,7 @@ describe('主题表现合同', () => {
       expect(Object.values(theme.palette).every(Boolean)).toBe(true)
       expect(Object.values(theme.typography).every(Boolean)).toBe(true)
       expect(Object.values(theme.hud).every(Boolean)).toBe(true)
+      expect(Object.values(theme.craft).every(Boolean)).toBe(true)
       expect(Object.values(theme.presentation).every(Boolean)).toBe(true)
       expect(Object.values(theme.motion).every(Boolean)).toBe(true)
     }
@@ -62,6 +69,10 @@ describe('主题表现合同', () => {
     const variables = themePresentationCssVariables(THEME_PRESENTATIONS.happyMahjong)
     expect(variables['--theme-accent']).toBe(THEME_PRESENTATIONS.happyMahjong.palette.accent)
     expect(variables['--theme-page-background']).toBe(THEME_PRESENTATIONS.happyMahjong.shell.pageBackground)
+    expect(variables['--theme-panel-glass']).toBe(THEME_PRESENTATIONS.happyMahjong.craft.panelGlass)
+    expect(variables['--theme-cta-bg']).toBe(THEME_PRESENTATIONS.happyMahjong.craft.ctaBg)
+    expect(variables['--theme-cta-text']).toBe(THEME_PRESENTATIONS.happyMahjong.craft.ctaText)
+    expect(variables['--theme-tile-back-edge']).toBe(THEME_PRESENTATIONS.happyMahjong.craft.tileBackEdge)
     expect(Object.keys(variables).every((key) => key.startsWith('--theme-'))).toBe(true)
   })
 })

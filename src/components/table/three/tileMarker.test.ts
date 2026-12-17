@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { tileMarkerFor } from './tileMarker'
+import { tileMarkerFor, tileMarkerVisualFor } from './tileMarker'
 
 describe('3D tile markers', () => {
   it('marks white as 精 when white itself is a joker (white flipped jing)', () => {
@@ -34,5 +34,18 @@ describe('3D tile markers', () => {
 
   it('does not mark an ordinary tile', () => {
     expect(tileMarkerFor('m5', [], ['white'])).toBe(false)
+  })
+
+  it('provides distinct labels and perimeter halo palettes for 钻, 替, and 中', () => {
+    const joker = tileMarkerVisualFor('joker')
+    const wildcard = tileMarkerVisualFor('wildcard')
+    const zhong = tileMarkerVisualFor('zhong')
+
+    expect(joker.label).toBe('钻')
+    expect(wildcard.label).toBe('替')
+    expect(zhong.label).toBe('中')
+
+    expect(new Set([joker.badgeStops[1], wildcard.badgeStops[1], zhong.badgeStops[1]]).size).toBe(3)
+    expect(new Set([joker.rimStroke, wildcard.rimStroke, zhong.rimStroke]).size).toBe(3)
   })
 })

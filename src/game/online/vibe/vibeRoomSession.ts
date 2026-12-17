@@ -40,9 +40,11 @@ export interface VibeRoomSessionOptions {
   /** 房主关闭房间时的回调（客户端收到 lobby_closed）。 */
   onClosed: () => void
   /** 客户端收到房主定向签发的座位续接凭据。 */
-  onSeatToken?: (token: string) => void
+  onSeatToken?: (token: string, roomId: string) => void
   /** 上次的会话（刷新页面重进用）；返回 null 表示无会话。 */
   loadSavedRoom?: () => { roomId: string; nickname?: string; seatToken?: string } | null
+  /** 按房间号读取持久化的座位续接凭据（主动退出或自动重连耗尽后，手动「加入房间」仍可携带原 token）。 */
+  loadSeatToken?: (roomId: string) => string | undefined
 }
 
 const ERROR_TEXT: Record<string, string> = {
@@ -55,7 +57,7 @@ function readableError(error: unknown, fallback: string): string {
   return ERROR_TEXT[error.message] ?? error.message
 }
 
-export function createVibeRoomSession({ state, onStart, onClosed, onSeatToken, loadSavedRoom }: VibeRoomSessionOptions) {
+export function createVibeRoomSession({ state, onStart, onClosed, onSeatToken, loadSavedRoom, loadSeatToken }: VibeRoomSessionOptions) {
   let room: VibeHubSDK.Room | null = null
   let hostLobby: ReturnType<typeof createHostLobby> | null = null
   let clientLobby: ReturnType<typeof createClientLobby> | null = null
@@ -130,10 +132,19 @@ export function createVibeRoomSession({ state, onStart, onClosed, onSeatToken, l
     state.sessionError.value = ''
     state.sessionStatus.value = 'joining'
     try {
+      if (room) {
+        const previousRoom = room
+        room = null
+        hostLobby = null
+        clientLobby = null
+        previousRoom.leave()
+        state.roomId.value = ''
+        state.mySeat.value = -1
+        state.isHost.value = false
+      }
       const saved = loadSavedRoom?.()
       const joined = await joinVibeRoom(code)
       room = joined
-      state.roomId.value = joined.roomId
       // 元数据非致命：失败不应让客户端停在「房间已设但无座位」的半状态
       // （对局进行中的重进靠快照提供 mode/rulesetId，元数据只是锦上添花）。
       let meta: Awaited<ReturnType<typeof getRoomMeta>> = null
@@ -149,13 +160,16 @@ export function createVibeRoomSession({ state, onStart, onClosed, onSeatToken, l
         // 并让房间脑裂。只有明确的空房间、且没有正在恢复的旧会话，才允许新建
         // 大厅；其余情况宁可报告无法安全恢复，也不伪造一局新的权威牌局。
         if (saved?.roomId === joined.roomId || joined.peers().length > 0) {
+          room = null
           joined.leave()
+          state.isHost.value = false
           state.roomId.value = ''
           state.mySeat.value = -1
           state.sessionStatus.value = 'idle'
           throw new Error('原房主已离线，牌局无法安全恢复；未创建新的房主状态')
         }
         state.isHost.value = true
+        state.roomId.value = joined.roomId
         state.mySeat.value = 0
         const mode = meta?.mode === 'east' || meta?.mode === 'hanchan' ? meta.mode : 'east'
         const ruleset = meta?.rulesetId === 'congyang' || meta?.rulesetId === 'lotus-legacy'
@@ -201,6 +215,8 @@ export function createVibeRoomSession({ state, onStart, onClosed, onSeatToken, l
         return
       }
       state.isHost.value = false
+      // 先确定 isHost 再写 roomId：watch(roomId, { flush: 'sync' }) 会据此以正确角色绑定 transport。
+      state.roomId.value = joined.roomId
       if (meta) {
         if (meta.mode === 'east' || meta.mode === 'hanchan') state.matchType.value = meta.mode
         if (meta.rulesetId === 'congyang' || meta.rulesetId === 'lotus-legacy') state.rulesetId.value = meta.rulesetId
@@ -224,7 +240,7 @@ export function createVibeRoomSession({ state, onStart, onClosed, onSeatToken, l
         // 定向消息；若旧 token 趁新会话建立前写回 localStorage，下一次重进会
         // 携带错误凭据，表现为“第一次失败、第二次才进房”或座位恢复异常。
         onSeatToken: (token) => {
-          if (room === joined) onSeatToken?.(token)
+          if (room === joined) onSeatToken?.(token, joined.roomId)
         },
         onStart: (details) => {
           if (room !== joined) return
@@ -233,8 +249,13 @@ export function createVibeRoomSession({ state, onStart, onClosed, onSeatToken, l
           onStart(joined, details)
         },
         onClosed: () => { if (room === joined) onClosed() },
+        onError: (message) => {
+          if (room !== joined) return
+          clearSession()
+          state.sessionError.value = message
+        },
       })
-      const savedToken = saved?.roomId === joined.roomId ? saved.seatToken : undefined
+      const savedToken = (saved?.roomId === joined.roomId ? saved.seatToken : undefined) ?? loadSeatToken?.(joined.roomId)
       clientLobby.hello(state.nickname.value, state.avatar.value, state.playerId.value, savedToken)
       state.sessionStatus.value = 'connected'
     } catch (error) {

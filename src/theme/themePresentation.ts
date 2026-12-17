@@ -47,6 +47,20 @@ export interface ThemePresentation {
     buttonText: string
     tooltip: string
   }
+  craft: {
+    panelGlass: string
+    cardShadow: string
+    borderSubtle: string
+    borderStrong: string
+    ctaBg: string
+    ctaText: string
+    ctaShadow: string
+    badgeBg: string
+    badgeBorder: string
+    tileFaceBg: string
+    tileSideEdge: string
+    tileBackEdge: string
+  }
   presentation: {
     loading: string
     opening: string
@@ -100,6 +114,20 @@ export const THEME_PRESENTATIONS = {
       buttonText: '#f8f3df',
       tooltip: 'linear-gradient(155deg, rgba(18,48,36,.98), rgba(5,19,14,.99) 70%)',
     },
+    craft: {
+      panelGlass: 'linear-gradient(152deg, rgba(20,56,42,.92), rgba(8,28,20,.95) 68%, rgba(5,18,13,.97))',
+      cardShadow: '0 22px 56px rgba(0,0,0,.52), inset 0 1px 0 rgba(235,213,152,.16)',
+      borderSubtle: 'rgba(185,146,73,.34)',
+      borderStrong: 'rgba(223,189,104,.78)',
+      ctaBg: 'linear-gradient(155deg, #ebd184 0%, #d3a651 54%, #b68937 100%)',
+      ctaText: '#0c1b13',
+      ctaShadow: '0 8px 24px rgba(0,0,0,.44), inset 0 1px 0 rgba(255,248,218,.62), inset 0 -2px 0 rgba(78,51,14,.42)',
+      badgeBg: 'linear-gradient(155deg, rgba(22,58,44,.9), rgba(9,29,21,.94))',
+      badgeBorder: 'rgba(217,185,97,.52)',
+      tileFaceBg: '#eceae0',
+      tileSideEdge: '#d6dbd0',
+      tileBackEdge: '#2da23d',
+    },
     presentation: {
       loading: 'jade-facet', opening: 'jade-signet', action: 'jade-cut', win: 'jade-radiance',
       settlement: 'jade-ledger', error: 'jade-alert',
@@ -126,6 +154,20 @@ export const THEME_PRESENTATIONS = {
       button: 'linear-gradient(180deg, #f8d35e, #e9a83f)',
       buttonText: '#163640',
       tooltip: 'linear-gradient(155deg, rgba(20,82,95,.98), rgba(7,36,45,.99) 72%)',
+    },
+    craft: {
+      panelGlass: 'linear-gradient(150deg, rgba(25,94,110,.92), rgba(12,55,68,.95) 68%, rgba(8,41,51,.97))',
+      cardShadow: '0 10px 0 rgba(240,122,93,.22), 0 24px 52px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,249,232,.22)',
+      borderSubtle: 'rgba(239,200,91,.36)',
+      borderStrong: 'rgba(247,202,78,.86)',
+      ctaBg: 'linear-gradient(180deg, #fce078 0%, #f5be48 56%, #e29932 100%)',
+      ctaText: '#13313a',
+      ctaShadow: '0 6px 0 #b8663f, 0 14px 28px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,253,238,.74)',
+      badgeBg: 'linear-gradient(155deg, rgba(26,95,112,.92), rgba(12,56,69,.94))',
+      badgeBorder: 'rgba(247,202,78,.58)',
+      tileFaceBg: '#f3f1e9',
+      tileSideEdge: '#d9e0dc',
+      tileBackEdge: '#24895d',
     },
     presentation: {
       loading: 'happy-orbit', opening: 'happy-burst', action: 'happy-pop', win: 'happy-confetti',
@@ -154,6 +196,20 @@ export const THEME_PRESENTATIONS = {
       buttonText: '#fff3dc',
       tooltip: 'linear-gradient(155deg, rgba(75,31,20,.98), rgba(32,12,8,.99) 72%)',
     },
+    craft: {
+      panelGlass: 'linear-gradient(150deg, rgba(84,35,23,.93), rgba(43,17,11,.96) 68%, rgba(28,10,7,.98))',
+      cardShadow: '0 22px 58px rgba(14,3,1,.6), inset 0 1px 0 rgba(255,228,176,.15), inset 0 0 0 1px rgba(224,180,92,.1)',
+      borderSubtle: 'rgba(201,154,76,.38)',
+      borderStrong: 'rgba(232,192,94,.82)',
+      ctaBg: 'linear-gradient(160deg, #9d4a33 0%, #6f2b1d 55%, #46170f 100%)',
+      ctaText: '#fff4df',
+      ctaShadow: '0 6px 0 #2e0f08, 0 14px 28px rgba(0,0,0,.44), inset 0 1px 0 rgba(255,226,176,.28)',
+      badgeBg: 'linear-gradient(155deg, rgba(88,37,24,.92), rgba(44,17,11,.95))',
+      badgeBorder: 'rgba(224,180,92,.56)',
+      tileFaceBg: '#f3ece0',
+      tileSideEdge: '#ded2c2',
+      tileBackEdge: '#843123',
+    },
     presentation: {
       loading: 'wood-lantern', opening: 'wood-ledger', action: 'wood-stamp', win: 'wood-radiance',
       settlement: 'wood-score-sheet', error: 'wood-alert',
@@ -181,6 +237,20 @@ export const THEME_PRESENTATIONS = {
       buttonText: '#eef4ff',
       tooltip: 'linear-gradient(155deg, rgba(17,38,88,.98), rgba(5,14,42,.99) 72%)',
     },
+    craft: {
+      panelGlass: 'linear-gradient(150deg, rgba(18,41,94,.92), rgba(8,20,52,.96) 66%, rgba(4,11,32,.98))',
+      cardShadow: '0 22px 58px rgba(1,4,16,.64), 0 0 26px rgba(79,143,255,.14), inset 0 1px 0 rgba(160,226,255,.18)',
+      borderSubtle: 'rgba(118,217,255,.32)',
+      borderStrong: 'rgba(118,217,255,.84)',
+      ctaBg: 'linear-gradient(145deg, #2d64ce 0%, #234da8 55%, #173075 100%)',
+      ctaText: '#f4f8ff',
+      ctaShadow: '0 0 0 1px rgba(118,217,255,.28), 0 10px 28px rgba(37,99,235,.38), inset 0 1px 0 rgba(196,238,255,.38)',
+      badgeBg: 'linear-gradient(155deg, rgba(18,42,96,.92), rgba(7,19,49,.95))',
+      badgeBorder: 'rgba(118,217,255,.54)',
+      tileFaceBg: '#edf1f8',
+      tileSideEdge: '#cfd8e6',
+      tileBackEdge: '#3155a1',
+    },
     presentation: {
       loading: 'llm-scan', opening: 'llm-boot', action: 'llm-pulse', win: 'llm-supernova',
       settlement: 'llm-report', error: 'llm-alert',
@@ -207,6 +277,20 @@ export const THEME_PRESENTATIONS = {
       button: 'linear-gradient(180deg, #a8493b, #88352c)',
       buttonText: '#fff8ec',
       tooltip: 'linear-gradient(155deg, rgba(36,48,41,.98), rgba(12,20,16,.99) 72%)',
+    },
+    craft: {
+      panelGlass: 'linear-gradient(150deg, rgba(45,60,51,.95), rgba(24,35,30,.97) 70%, rgba(16,24,20,.98))',
+      cardShadow: '5px 5px 0 rgba(189,91,72,.34), 0 20px 48px rgba(0,0,0,.44), inset 0 1px 0 rgba(255,248,236,.12)',
+      borderSubtle: 'rgba(157,146,130,.46)',
+      borderStrong: '#2d2923',
+      ctaBg: 'linear-gradient(180deg, #b35242 0%, #993f34 55%, #7e3028 100%)',
+      ctaText: '#fff8ec',
+      ctaShadow: '4px 4px 0 rgba(45,41,35,.48), inset 0 1px 0 rgba(255,235,214,.32)',
+      badgeBg: 'linear-gradient(155deg, rgba(46,61,52,.94), rgba(24,35,30,.96))',
+      badgeBorder: 'rgba(199,164,91,.58)',
+      tileFaceBg: '#f8f5ec',
+      tileSideEdge: '#ded8c8',
+      tileBackEdge: '#b5513f',
     },
     presentation: {
       loading: 'anime-panel', opening: 'anime-title-card', action: 'anime-cut-in', win: 'anime-finale',
@@ -244,5 +328,17 @@ export function themePresentationCssVariables(theme: ThemePresentation): ThemePr
     '--theme-button': theme.hud.button,
     '--theme-button-text': theme.hud.buttonText,
     '--theme-tooltip': theme.hud.tooltip,
+    '--theme-panel-glass': theme.craft.panelGlass,
+    '--theme-card-shadow': theme.craft.cardShadow,
+    '--theme-border-subtle': theme.craft.borderSubtle,
+    '--theme-border-strong': theme.craft.borderStrong,
+    '--theme-cta-bg': theme.craft.ctaBg,
+    '--theme-cta-text': theme.craft.ctaText,
+    '--theme-cta-shadow': theme.craft.ctaShadow,
+    '--theme-badge-bg': theme.craft.badgeBg,
+    '--theme-badge-border': theme.craft.badgeBorder,
+    '--theme-tile-face-bg': theme.craft.tileFaceBg,
+    '--theme-tile-side-edge': theme.craft.tileSideEdge,
+    '--theme-tile-back-edge': theme.craft.tileBackEdge,
   }
 }

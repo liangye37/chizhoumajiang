@@ -142,19 +142,35 @@ const baseNote = computed(() => `基础分 ${BASE_SCORE} 分 · 番数×底分�
 
 <style scoped>
 .rules-source-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   width: 100%;
   min-height: var(--control-hit-target);
   margin-bottom: 14px;
-  padding: 7px 12px;
-  border: 1px solid var(--theme-border);
-  border-radius: 8px;
-  background: var(--theme-panel);
+  padding: 9px 14px;
+  border: 1px solid var(--theme-badge-border, var(--theme-border));
+  border-radius: 10px;
+  background: var(--theme-badge-bg, var(--theme-panel));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 6px 16px rgba(0, 0, 0, .24);
   color: var(--theme-accent-text);
   text-align: left;
-  font-weight: 700;
+  font-weight: 800;
+  letter-spacing: .06em;
   cursor: pointer;
+  transition: border-color .16s ease, background .16s ease, transform .16s ease;
 }
-.rules-source-trigger:hover { background: var(--theme-panel-elevated); }
+.rules-source-trigger::after {
+  content: "›";
+  font-size: 18px;
+  line-height: 1;
+  opacity: .82;
+}
+.rules-source-trigger:hover {
+  border-color: var(--theme-accent);
+  background: color-mix(in oklab, var(--theme-accent) 14%, var(--theme-panel-elevated));
+  transform: translateY(-1px);
+}
 .rules-source-dialog {
   position: fixed;
   inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
@@ -165,25 +181,26 @@ const baseNote = computed(() => `基础分 ${BASE_SCORE} 分 · 番数×底分�
   margin: auto;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--theme-border);
-  border-radius: 14px;
-  background: var(--theme-panel);
+  border: 1px solid var(--theme-border-strong, var(--theme-border));
+  border-radius: 15px;
+  background: var(--theme-panel-glass, var(--theme-panel));
   color: var(--theme-text);
-  box-shadow: 0 18px 60px #0009;
+  color-scheme: dark;
+  box-shadow: var(--theme-card-shadow, 0 22px 64px #000a);
 }
 .rules-source-dialog[open] { display: flex; flex-direction: column; }
-.rules-source-dialog::backdrop { background: #000a; }
+.rules-source-dialog::backdrop { background: rgba(2, 8, 6, .78); backdrop-filter: blur(5px); }
 .rules-source-header {
   display: flex;
   flex: none;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 12px 5px 18px;
-  border-bottom: 1px solid var(--theme-border);
-  background: var(--theme-panel-elevated);
+  padding: 8px 14px 8px 20px;
+  border-bottom: 1px solid var(--theme-border-subtle, var(--theme-border));
+  background: color-mix(in oklab, var(--theme-panel-elevated) 92%, var(--theme-panel));
 }
-.rules-source-header h2 { margin: 0; font-size: 17px; line-height: 1.3; }
+.rules-source-header h2 { margin: 0; color: var(--theme-text); font-size: 17px; letter-spacing: .08em; line-height: 1.3; }
 .rules-source-header button {
   display: grid;
   place-items: center;
@@ -191,56 +208,73 @@ const baseNote = computed(() => `基础分 ${BASE_SCORE} 分 · 番数×底分�
   width: var(--control-hit-target);
   height: var(--control-hit-target);
   padding: 0;
-  border: 1px solid var(--theme-border);
-  border-radius: 8px;
+  border: 1px solid var(--theme-border-subtle, var(--theme-border));
+  border-radius: 9px;
   background: var(--theme-panel);
   color: var(--theme-text);
   cursor: pointer;
+  transition: border-color .16s ease, background .16s ease;
+}
+.rules-source-header button:hover {
+  border-color: var(--theme-accent);
+  background: var(--theme-panel-elevated);
 }
 .rules-source-dialog :focus-visible { outline: 2px solid var(--theme-accent); outline-offset: -2px; }
 .rules-source-scroll {
+  --scrollbar-thumb: var(--theme-accent);
+  --scrollbar-track: var(--theme-panel);
   flex: 1;
   min-height: 0;
   padding: clamp(14px, 3vw, 28px);
   overflow: auto;
   overscroll-behavior: contain;
   font-size: 15px;
-  line-height: 1.7;
+  line-height: 1.72;
   overflow-wrap: anywhere;
-  scrollbar-width: thin;
-  scrollbar-color: var(--theme-accent) color-mix(in srgb, var(--theme-panel) 82%, transparent);
+  scrollbar-width: auto;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
-.rules-source-scroll::-webkit-scrollbar { width: 7px; }
-.rules-source-scroll::-webkit-scrollbar-track { background: color-mix(in srgb, var(--theme-panel) 82%, transparent); border-radius: 8px; }
-.rules-source-scroll::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--theme-accent) 72%, var(--theme-panel)); border-radius: 8px; }
+@supports not (scrollbar-color: auto) {
+  .rules-source-scroll::-webkit-scrollbar { width: 10px; }
+  .rules-source-scroll::-webkit-scrollbar-track { background: var(--scrollbar-track); border-radius: 8px; }
+  .rules-source-scroll::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 8px; }
+}
 .rules-source-scroll section + section { margin-top: 24px; }
 .rules-source-scroll h3 {
   margin: 0 0 .6em;
-  padding-bottom: .25em;
-  border-bottom: 1px solid var(--theme-border);
+  padding-bottom: .3em;
+  border-bottom: 1px solid var(--theme-border-subtle, var(--theme-border));
   color: var(--theme-accent-text);
-  font-size: 1.25em;
+  font-size: 1.22em;
+  letter-spacing: .06em;
 }
 .rules-source-scroll p { margin: .65em 0; }
-.rules-source-table { margin-top: 12px; overflow-x: auto; }
-.rules-source-table table { width: 100%; border-collapse: collapse; font-size: .94em; }
+.rules-source-table { margin-top: 12px; overflow-x: auto; border-radius: 8px; }
+.rules-source-table table { width: 100%; border-collapse: collapse; font-size: .94em; font-variant-numeric: tabular-nums; }
 .rules-source-table :is(th, td) {
   min-width: 4em;
-  padding: .45em .6em;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+  padding: .5em .68em;
+  border: 1px solid var(--theme-border-subtle, color-mix(in oklab, var(--theme-border) 55%, transparent));
   text-align: left;
   vertical-align: top;
 }
-.rules-source-table th { background: var(--theme-panel-elevated); }
+.rules-source-table th { background: color-mix(in oklab, var(--theme-panel-elevated) 90%, var(--theme-surface)); color: var(--theme-accent-text); font-weight: 800; }
+.rules-source-table tbody tr:nth-child(even) { background: color-mix(in oklab, var(--theme-panel-elevated) 38%, transparent); }
 
-.legacy-payment-examples { margin-top: 12px; }
+.legacy-payment-examples {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--theme-border-subtle, rgba(255,255,255,.12));
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--theme-panel) 72%, transparent);
+}
 .legacy-payment-examples .legacy-payment-intro { font-size: 12px; }
-.legacy-payment-examples ol { margin: 12px 0 0; padding-left: 20px; }
-.legacy-payment-examples li { padding: 10px 0; border-top: 1px solid var(--theme-border, rgba(255,255,255,.12)); }
+.legacy-payment-examples ol { margin: 10px 0 0; padding-left: 20px; }
+.legacy-payment-examples li { padding: 9px 0; border-top: 1px solid var(--theme-border-subtle, rgba(255,255,255,.12)); }
 .legacy-payment-examples li::marker { color: var(--theme-accent-text, #b18c48); font-weight: 700; }
-.legacy-payment-examples h4 { margin: 0 0 6px; color: var(--theme-text, #f0dfba); font-size: 13px; }
-.legacy-payment-examples .legacy-payment-flow { overflow-wrap: anywhere; font-size: 12px; }
+.legacy-payment-examples h4 { margin: 0 0 5px; color: var(--theme-text, #f0dfba); font-size: 13px; }
+.legacy-payment-examples .legacy-payment-flow { overflow-wrap: anywhere; font-size: 12px; font-variant-numeric: tabular-nums; }
 .legacy-payment-flow strong { color: var(--theme-text, #f0dfba); white-space: nowrap; }
-.legacy-payment-examples .legacy-payment-total { margin-top: 5px; color: var(--theme-accent-text, #c2aa73); font-weight: 700; font-size: 12px; }
+.legacy-payment-examples .legacy-payment-total { margin-top: 5px; color: var(--theme-accent-text, #c2aa73); font-weight: 800; font-size: 12px; font-variant-numeric: tabular-nums; }
 .legacy-payment-examples .legacy-payment-note { margin-top: 4px; font-size: 11px; }
 </style>

@@ -114,5 +114,36 @@ describe('vibeRoomSession', () => {
     expect(state.isHost.value).toBe(false)
     expect(state.mySeat.value).toBe(-1)
     expect(state.roomId.value).toBe('')
+    expect(session.getRoom()).toBeNull()
+  })
+
+  it('无自动恢复会话时，手动 joinRoom 仍会通过 loadSeatToken 携带缓存凭据', async () => {
+    const hostClient = createMockVibeClient({ settleMs: 10, pingIntervalMs: 0, leaveTimeoutMs: 100000 })
+    const hostRoom = await hostClient.room.join('REJOIN1')
+    const receivedHellos: unknown[] = []
+    hostRoom.onMessage((msg) => {
+      if ((msg as { type?: string })?.type === 'lobby_hello') receivedHellos.push(msg)
+    })
+
+    const state = makeState()
+    state.playerId.value = 'guest-rejoin-1'
+    const session = createVibeRoomSession({
+      state,
+      onStart: () => {},
+      onClosed: () => {},
+      loadSavedRoom: () => null,
+      loadSeatToken: (roomId) => (roomId === 'REJOIN1' ? 'cached-seat-token' : undefined),
+    })
+
+    await session.joinRoom('REJOIN1')
+    await new Promise((resolve) => setTimeout(resolve, 40))
+
+    expect(receivedHellos.some((msg) => (
+      (msg as { playerId?: string; seatToken?: string }).playerId === 'guest-rejoin-1'
+      && (msg as { seatToken?: string }).seatToken === 'cached-seat-token'
+    ))).toBe(true)
+
+    await session.leaveRoom()
+    hostRoom.leave()
   })
 })

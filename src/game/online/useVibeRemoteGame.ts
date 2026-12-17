@@ -83,7 +83,7 @@ import {
 } from './protocol/mapper'
 import type { TableThemeName } from '../../components/table/three/tableTheme'
 import { isTableThemeName } from '../../components/table/three/tableThemePreference'
-import type { AnimeFixedTtsExecutor, AnimeSeat } from '../llm/animeFixedTtsExecutor'
+import { hasAnimeActionVoice, type AnimeFixedTtsExecutor, type AnimeSeat } from '../llm/animeFixedTtsExecutor'
 
 const MATCH_NAMES = { east: '无限局', hanchan: '无限局' }
 // 必须严格大于房主的 REMOTE_REQUEST_TIMEOUT_MS（25000ms）：房主在等待远端响应时
@@ -497,6 +497,7 @@ export function useVibeRemoteGame({
   }
   const playAnimeAction = (event: TableActionEvent) => {
     if (!animeFixedTts || roomTableThemeName.value !== 'llmAnime') return
+    if (!hasAnimeActionVoice(event.type)) return
     const actor = players[event.actorIndex]
     if (event.actorIndex < 0 || event.actorIndex > 3) return
     void animeFixedTts.executeAction({
@@ -568,7 +569,8 @@ export function useVibeRemoteGame({
       phase,
     },
     loadSavedRoom: () => sessionStore.loadSession(),
-    onSeatToken: (token) => sessionStore.saveSeatToken(token),
+    loadSeatToken: (targetRoomId) => sessionStore.loadSeatToken(targetRoomId, playerId.value),
+    onSeatToken: (token, targetRoomId) => sessionStore.saveSeatToken(token, targetRoomId || roomId.value, playerId.value),
     onStart: (room, shuffleDetails) => {
       const seatByPeer = new Map<string, number>()
       // 首局参与者只能使用房主随 lobby_start 锁定的映射；本地 roster 可能因
@@ -1002,6 +1004,7 @@ export function useVibeRemoteGame({
       //   最终结算只能来自房主的 finished 快照；否则一个短暂的 P2P/Relay
       //   切换就会把某个客户端永久写成 matchFinished，重进后还会继续落到结算页。
       clearHostGoneTimer()
+      if (roomId.value) sessionStore.clearSeatToken(roomId.value)
       if (phase.value === 'lobby') {
         state.sessionError.value = '房主已关闭房间'
         void leaveRoom()
@@ -1520,6 +1523,14 @@ export function useVibeRemoteGame({
   const rejoining = ref(false)
   let rejoinRetries = 0
   let rejoinInFlight = false
+  let rejoinRetryTimer: ReturnType<typeof setTimeout> | null = null
+
+  function clearRejoinRetryTimer() {
+    if (rejoinRetryTimer != null) {
+      window.clearTimeout(rejoinRetryTimer)
+      rejoinRetryTimer = null
+    }
+  }
 
   function waitForRejoinDelay(delay: number): Promise<void> {
     // 不能挂载在 clearTimers() 管理的计时器集合中：否则中途 clearTimers() 会清掉回调
@@ -1530,6 +1541,8 @@ export function useVibeRemoteGame({
   function restartRoomSession(reason: string) {
     if (rejoinInFlight) return
     rejoinInFlight = true
+    rejoining.value = true
+    clearRejoinRetryTimer()
     console.warn(`[client] ${reason}，先释放旧连接再重进`)
     // leave/join 之间旧 Room 仍可能把 setTimeout、pending request 和结算时间线
     // 留在当前 composable 里；先使它们失效，重进后只接受新 Room 的首个权威快照。
@@ -1538,6 +1551,7 @@ export function useVibeRemoteGame({
     snapshotReconciler.clearPending()
     matchLifecycle.clearRoundBarrier()
     void (async () => {
+      let failed = false
       try {
         // SDK 的 room.leave() 不会等待旧 RTCPeerConnection 完全收尾；
         // 立即 join 会把迟到的 relay answer 投递到 closed PC，导致第一次重进
@@ -1547,42 +1561,74 @@ export function useVibeRemoteGame({
         if (state.matchFinished.value || !sessionStore.loadSession()?.roomId) return
         await roomSession.resumeSession()
       } catch (error) {
+        failed = true
         console.warn('[client] 自动重进失败，等待下一次重试:', error)
       } finally {
         rejoinInFlight = false
+        if (
+          !state.matchFinished.value
+          && !isHost.value
+          && mySeat.value < 0
+          && sessionStore.loadSession()?.roomId
+          && (failed || !roomId.value)
+        ) {
+          scheduleRejoinRetry(failed ? 4000 : 12000)
+        } else if (
+          !state.matchFinished.value
+          && !isHost.value
+          && mySeat.value < 0
+          && roomId.value
+        ) {
+          scheduleRejoinRetry(12000)
+        }
       }
     })()
   }
 
-  function scheduleRejoinRetry() {
+  function scheduleRejoinRetry(delayMs = 12000) {
+    if (rejoinRetryTimer != null) return
     const retry = () => {
+      rejoinRetryTimer = null
       // restartRoomSession 会先清空 roomId，再等待旧 SDK 连接收尾；此时不能
       // 因 roomId 暂时为空而把后续重试短路，保存会话才是重进期间的依据。
       const savedRoom = sessionStore.loadSession()
       if ((!roomId.value && !savedRoom?.roomId) || mySeat.value >= 0 || state.matchFinished.value || isHost.value) return
       if (rejoinInFlight) {
-        later(retry, 3000)
+        rejoinRetryTimer = window.setTimeout(retry, 3000)
         return
       }
       rejoinRetries += 1
-      if (rejoinRetries > 2) {
-        rejoining.value = false
+      if (rejoinRetries > 3) {
+        resetRejoinRetry()
+        closeConnection()
+        resetAll()
+        void roomSession.leaveRoom()
+        // 清除自动恢复会话，避免刷新页面死循环；保留按房间缓存的 seatToken，
+        // 玩家网络恢复后通过「加入房间」输入原房间码仍可无感认领原座位。
         clearSavedSession()
-        state.sessionError.value = '房间已失效或无法连接，请重新创建或加入房间'
+        state.sessionError.value = '连接已断开，网络恢复后可重新输入房间码加入对局'
         return
       }
       rejoining.value = true
       console.warn(`[client] 尝试重新加入房间（第 ${rejoinRetries} 次）——重进后连座位都没收到`)
       restartRoomSession('重进后连座位都没收到')
-      // 12s 再查：SDK relay 切换/消息排队时 roster 可能迟到，过短的间隔会自伤——
-      // 每次重进都是新 peerId（旧连接在 SDK 里还要挂 120s 才释放），重进越多连接越乱。
-      later(retry, 12000)
     }
-    later(retry, 12000)
+    rejoinRetryTimer = window.setTimeout(retry, delayMs)
   }
   function resetRejoinRetry() {
+    clearRejoinRetryTimer()
     rejoinRetries = 0
     rejoining.value = false
+  }
+  function handleWindowOnline() {
+    if (isHost.value || state.matchFinished.value || rejoinInFlight) return
+    if (mySeat.value >= 0) return
+    if (!rejoining.value && !sessionStore.loadSession()?.roomId) return
+    clearRejoinRetryTimer()
+    restartRoomSession('网络恢复，立即重新加入房间')
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('online', handleWindowOnline)
   }
   // 重进成功（拿到座位或成为房主）→ 关闭「尝试重新加入」提示。
   watch([mySeat, isHost], () => {
@@ -1617,17 +1663,17 @@ export function useVibeRemoteGame({
       if (!roomId.value || isHost.value) return
       console.warn('[client] 确认后长时间未收到推进信号（通道可能断开），自动重进')
       rejoinRetries += 1
-      if (rejoinRetries > 2) {
-        rejoining.value = false
+      if (rejoinRetries > 3) {
+        resetRejoinRetry()
+        closeConnection()
+        resetAll()
+        void roomSession.leaveRoom()
         clearSavedSession()
-        state.sessionError.value = '房间已失效或无法连接，请重新创建或加入房间'
+        state.sessionError.value = '连接已断开，网络恢复后可重新输入房间码加入对局'
         return
       }
       rejoining.value = true
       restartRoomSession('确认后长时间未收到推进信号')
-      // 本次恢复若仍未拿到座位，继续使用统一的重试退避；成功拿到座位时
-      // watch(mySeat) 会把后续计时自然短路。
-      scheduleRejoinRetry()
     }, delay)
   }
   function noteNextRoundShuffleProgress() {
@@ -1686,7 +1732,7 @@ export function useVibeRemoteGame({
       rejoinCode: '',
       nickname: nickname.value,
       playerId: playerId.value,
-      seatToken: sessionStore.loadSession()?.seatToken,
+      seatToken: sessionStore.loadSeatToken(roomId.value, playerId.value),
       mode: matchType.value,
       rulesetId: rulesetId.value,
     })
@@ -1696,6 +1742,7 @@ export function useVibeRemoteGame({
   // 下次刷新/重新进入也是干净大厅，不再自动 resumeSession 加入旧房间号。
   watch(() => state.matchFinished.value, (finished) => {
     if (finished) {
+      if (roomId.value) sessionStore.clearSeatToken(roomId.value)
       clearSavedSession()
       clearConfirmRecovery()
       resetRejoinRetry()
@@ -2009,7 +2056,10 @@ export function useVibeRemoteGame({
         round: state.round.value,
         honba: state.honba.value,
       } satisfies SettlementSyncRequest)
-      if (!sent) return
+      if (!sent) {
+        requestAuthorityRecovery('房主通道已断开')
+        return
+      }
       authoritySilenceTimer = window.setTimeout(() => {
         authoritySilenceTimer = null
         if (!shouldArmAuthoritySilenceTimer({
@@ -2292,6 +2342,7 @@ export function useVibeRemoteGame({
   }
 
   async function leaveRoom() {
+    resetRejoinRetry()
     finalizeHostReplayOnExit()
     const statsEpoch = requestCoordinator.getAuthorityEpoch() ?? ''
     if (statsEpoch) void statsRecorder.flushMatch(statsEpoch)
@@ -2357,6 +2408,10 @@ export function useVibeRemoteGame({
   }
 
   function cleanup() {
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('online', handleWindowOnline)
+    }
+    resetRejoinRetry()
     hostGame.value?.stop()
     closeConnection()
     clearTimers()

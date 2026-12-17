@@ -157,4 +157,29 @@ describe('requestCoordinator', () => {
     expect(passCase.actions.pass).toHaveBeenCalledOnce()
     expect(passCase.actions.hu).not.toHaveBeenCalled()
   })
+
+  it('reset({ clearAuthority: true }) 清除旧房主代次与请求序号，支持离开后重新加入新局', () => {
+    const { state, coordinator } = setup()
+    coordinator.apply({
+      ...TURN_REQUEST,
+      authorityEpoch: 'epoch-1',
+      round: 1,
+      requestSeq: 5,
+      requestId: 'epoch-1:5',
+    })
+    expect(coordinator.getAuthorityEpoch()).toBe('epoch-1')
+
+    coordinator.reset({ clearAuthority: true })
+    expect(coordinator.getAuthorityEpoch()).toBeNull()
+
+    coordinator.apply({
+      ...TURN_REQUEST,
+      authorityEpoch: 'epoch-2',
+      round: 1,
+      requestSeq: 1,
+      requestId: 'epoch-2:1',
+    })
+    expect(coordinator.getAuthorityEpoch()).toBe('epoch-2')
+    expect(state.phase.value).toBe('discard')
+  })
 })

@@ -99,17 +99,22 @@ function shiftRound(offset: number) {
   gap: 12px;
   height: var(--replay-controls-height, calc(64px + var(--safe-bottom)));
   padding: 4px calc(16px + var(--safe-right)) calc(4px + var(--safe-bottom)) calc(16px + var(--safe-left));
-  border-top: 1px solid color-mix(in srgb, var(--theme-border) 42%, transparent);
-  background: color-mix(in srgb, var(--theme-panel) 97%, transparent);
-  backdrop-filter: blur(5px);
+  border-top: 1px solid var(--theme-border-subtle, color-mix(in oklab, var(--theme-border) 42%, transparent));
+  background: var(--theme-panel-glass, color-mix(in oklab, var(--theme-panel) 97%, transparent));
+  box-shadow: 0 -8px 26px rgba(0, 0, 0, .34);
+  backdrop-filter: blur(8px);
 }
 .replay-round-controls, .replay-playback-controls, .replay-status-controls { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .replay-status-controls { justify-content: flex-end; }
 .replay-playback-controls { gap: 12px; }
 .replay-wall {
-  padding: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--theme-border-subtle, transparent);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--theme-panel) 72%, transparent);
   color: var(--theme-text-muted);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   letter-spacing: .06em;
 }
 .replay-step,
@@ -118,42 +123,57 @@ function shiftRound(offset: number) {
   min-width: 44px;
   height: 44px;
   padding: 0 8px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 45%, transparent);
-  border-radius: 8px;
-  background: var(--theme-button);
-  color: var(--theme-button-text);
+  border: 1px solid var(--theme-badge-border, color-mix(in oklab, var(--theme-border) 48%, transparent));
+  border-radius: 10px;
+  background: var(--theme-badge-bg, var(--theme-button));
+  color: var(--theme-text);
   font-size: 14px;
+  cursor: pointer;
+  transition: border-color .15s ease, transform .14s ease, filter .15s ease;
 }
+.replay-step:enabled:hover,
+.replay-play:hover { border-color: var(--theme-accent); filter: brightness(1.08); }
+.replay-step:enabled:active,
+.replay-play:active { transform: translateY(1px); }
 .replay-step svg, .replay-play svg { display: block; width: 20px; height: 20px; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .replay-play svg { fill: currentColor; stroke-width: 1; }
-.replay-step:disabled { opacity: .38; }
-.replay-play { min-width: 52px; border-color: var(--theme-accent); color: var(--theme-panel); background: var(--theme-accent); }
+.replay-step:disabled { opacity: .36; cursor: not-allowed; }
+.replay-play {
+  min-width: 54px;
+  border-color: var(--theme-border-strong, var(--theme-accent));
+  background: var(--theme-cta-bg, var(--theme-accent));
+  color: var(--theme-cta-text, var(--theme-panel));
+  box-shadow: var(--theme-cta-shadow, 0 6px 16px rgba(0, 0, 0, .35));
+}
 .replay-play.playing { border-color: var(--theme-accent); }
 .replay-turn {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  min-width: 58px;
+  min-width: 60px;
   justify-content: center;
   color: var(--theme-accent-text);
+  font-variant-numeric: tabular-nums;
 }
 .replay-turn b { font-size: 15px; letter-spacing: .08em; }
 .replay-turn i { color: var(--theme-text-muted); font-size: 11px; font-style: normal; }
 .replay-round select,
 .replay-speed select {
   height: 44px;
-  padding: 0 8px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 45%, transparent);
-  border-radius: 8px;
-  background: var(--theme-button);
-  color: var(--theme-button-text);
+  padding: 0 10px;
+  border: 1px solid var(--theme-badge-border, color-mix(in oklab, var(--theme-border) 48%, transparent));
+  border-radius: 10px;
+  background: var(--theme-badge-bg, var(--theme-button));
+  color: var(--theme-text);
   font: inherit;
   font-size: 13px;
+  font-weight: 700;
   /* 全局声明的是 color-scheme: only light，原生下拉弹层会变成白底；
      这里显式给深色方案 + 选项配色，否则浅色选项文字在白底上看不清。 */
   color-scheme: dark;
   max-width: 100%;
+  cursor: pointer;
 }
 .replay-round { min-width: 0; }
 .replay-round select { max-width: 142px; width: 100%; }

@@ -25,17 +25,38 @@ export const ANIME_ACTION_TTS_WAIT_MS = 4_500
 // 完整播放约束。
 export const ANIME_ROUND_TTS_WAIT_MS = 6_000
 
+export const ANIME_NON_VOICE_TABLE_ACTIONS: ReadonlySet<TableActionType> = new Set([
+  'facai',
+  'paofeng',
+  'dice-roll',
+  'draw',
+])
+
+export function hasAnimeActionVoice(type: TableActionType): boolean {
+  return !ANIME_NON_VOICE_TABLE_ACTIONS.has(type)
+}
+
 export const ANIME_TABLE_ACTION_VOICE_KEYS: Readonly<Record<TableActionType, AnimeActionVoiceKey>> = {
   chi: 'chi',
   peng: 'peng',
+  facai: 'peng',
   'discard-gang': 'gang',
   'concealed-gang': 'gang',
   'added-gang': 'gang',
   'flower-gang': 'gang',
   'wind-kong': 'gang',
+  paofeng: 'gang',
+  'dice-roll': 'gang',
   'discard-win': 'hu',
   'self-draw': 'zimo',
+  'paofeng-win': 'zimo',
+  'caught-paofeng': 'hu',
+  'straight-kong': 'zimo',
+  'dice-win': 'zimo',
+  tianhu: 'zimo',
+  dihu: 'hu',
   'robbed-kong-win': 'qiangganghu',
+  draw: 'peng',
 }
 
 export const ANIME_ACTION_FALLBACK_AUDIO: Readonly<Record<AnimeActionVoiceKey, string>> = {

@@ -55,6 +55,7 @@ export type HostLobbyMessage =
   | { type: 'lobby_seat_token'; seat: number; token: string }
   /** 房主锁定首局承诺洗牌的实际参与者和对应 roster 版本；缺失即拒绝开局。 */
   | { type: 'lobby_start'; shuffleId: string; seatCount: number; rosterRevision: number; participants: LobbyParticipant[]; aiSeats?: PublicAiSeat[]; tableThemeName?: TableThemeName }
+  | { type: 'lobby_error'; code: string; message: string }
   | { type: 'lobby_closed' }
 
 function isLobbyParticipants(value: unknown, seatCount: number): value is LobbyParticipant[] {
@@ -152,6 +153,10 @@ export function isHostLobbyMessage(message: unknown): message is HostLobbyMessag
       ))
       && (value.tableThemeName === undefined || isTableThemeName(value.tableThemeName as string))
   }
+  if (value.type === 'lobby_error') {
+    return typeof value.code === 'string' && value.code.length > 0
+      && typeof value.message === 'string' && value.message.length > 0
+  }
   return value.type === 'lobby_closed'
 }
 
@@ -188,6 +193,8 @@ export function createHostLobby({
   const occupied = new Set<number>([0])
   const staleTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const relayPeers = new Set<string>()
+  /** 已被传输层明确标记离开/重连中、或对局中主动离开的旧 peerId；用于允许原玩家在对局中重新加入房间时找回座位。 */
+  const disconnectedPeers = new Set<string>()
   let hostReady = false
   let hostCharacterId = 'deepseek'
   let rosterRevision = 0
@@ -229,6 +236,7 @@ export function createHostLobby({
 
   function removePeer(peerId: string) {
     relayPeers.delete(peerId)
+    disconnectedPeers.delete(peerId)
     const seat = peers.get(peerId)
     if (!seat) return
     peers.delete(peerId)
@@ -269,9 +277,13 @@ export function createHostLobby({
     if (event.type === 'leave') {
       // 大厅中正常掉线/主动离开可以立即释放；对局中必须保留旧身份和座位，
       // 否则刷新后的新 peerId 只能被分到新座位，房主控制器也无法按原座位归还真人。
-      // 对局中座位由 AI 代打，等稳定 playerId 的 lobby_hello 来顶替旧 peer。
-      if (isInMatch()) return
+      // 对局中座位由 AI 代打，同时标记为已离线，允许原玩家通过「加入房间」凭原身份/原昵称认领。
+      if (isInMatch()) {
+        if (peers.has(event.id)) disconnectedPeers.add(event.id)
+        return
+      }
       relayPeers.delete(event.id)
+      disconnectedPeers.delete(event.id)
       clearStaleTimer(event.id)
       removePeer(event.id)
       return
@@ -280,6 +292,7 @@ export function createHostLobby({
       // 真实 SDK 对「对端关闭页面」通常只报 reconnecting（连接中断、等待恢复）而非
       // leave——若不处理，掉线玩家永远占座，新玩家只能被分到下一座位（人越加越多、
       // 4 人局满后新玩家进不去）。宽限超时仍未恢复 → 释放。
+      if (peers.has(event.id)) disconnectedPeers.add(event.id)
       relayPeers.delete(event.id)
       scheduleStaleRelease(event.id)
       return
@@ -287,6 +300,7 @@ export function createHostLobby({
     if (event.type === 'relay') {
       if (event.active) {
         // 直连切换到 SDK Relay 仍是在线：不能让中继切换期间的宽限计时器释放座位。
+        disconnectedPeers.delete(event.id)
         relayPeers.add(event.id)
         clearStaleTimer(event.id)
       } else {
@@ -296,6 +310,7 @@ export function createHostLobby({
     }
     if (event.type === 'join' || event.type === 'connecting') {
       // 恢复（网络抖动后回来）→ 取消宽限释放。
+      disconnectedPeers.delete(event.id)
       relayPeers.delete(event.id)
       clearStaleTimer(event.id)
     }
@@ -305,7 +320,7 @@ export function createHostLobby({
     if (!isClientLobbyMessage(message)) return
     if (message.type === 'lobby_hello') {
       // peerId 每次刷新都会变化，playerId 才是可用于续接座位的稳定身份。
-      // 缺失时退回当前 peerId，但绝不再按昵称继承座位，避免同名玩家抢座。
+      // 缺失时退回当前 peerId，但绝不再按昵称抢占在线玩家的座位。
       const playerId = message.playerId?.trim() || fromPeerId
       const presentedToken = message.seatToken?.trim() || ''
       const existing = peers.get(fromPeerId)
@@ -313,7 +328,25 @@ export function createHostLobby({
         ([id, seat]) => id !== fromPeerId && seat.playerId === playerId,
       )
       let rosterChanged = false
+      const reclaimSeat = (oldPeerId: string, oldSeat: HostedSeat, nextPlayerId: string, rotateToken = false) => {
+        clearStaleTimer(oldPeerId)
+        disconnectedPeers.delete(oldPeerId)
+        disconnectedPeers.delete(fromPeerId)
+        peers.delete(oldPeerId)
+        peers.set(fromPeerId, {
+          seat: oldSeat.seat,
+          peerId: fromPeerId,
+          nickname: message.nickname,
+          avatar: message.avatar,
+          ready: oldSeat.ready,
+          ...(oldSeat.characterId ? { characterId: oldSeat.characterId } : {}),
+          playerId: nextPlayerId,
+          seatToken: rotateToken ? generateSeatToken() : oldSeat.seatToken,
+        })
+        rosterChanged = true
+      }
       if (existing) {
+        disconnectedPeers.delete(fromPeerId)
         existing.nickname = message.nickname
         existing.avatar = message.avatar
         // peerId 已经绑定到这个座位；重复 hello 只刷新展示信息，不能借机改写
@@ -325,29 +358,38 @@ export function createHostLobby({
         // 原子替换旧 peer，即使 SDK 还没来得及发 reconnecting/leave；否则旧
         // peer 会暂时占着原座位，新 peer 被分到下一个座位，形成同一账号的
         // 重复 roster。旧 peer 随后的 leave 也不会误删新连接。
-        clearStaleTimer(sameIdentity[0])
-        peers.delete(sameIdentity[0])
-        peers.set(fromPeerId, {
-          seat: sameIdentity[1].seat,
-          peerId: fromPeerId,
-          nickname: message.nickname,
-          avatar: message.avatar,
-          // 有效 seatToken 证明这是同一玩家的网络重连/刷新；保留旧 peer
-          // 已被房主确认的准备意图。主动 lobby_leave 会先删除旧记录，仍会
-          // 走新玩家路径并保持未准备，避免把主动离开误当成无感重连。
-          ready: sameIdentity[1].ready,
-          playerId,
-          seatToken: sameIdentity[1].seatToken,
-        })
-        rosterChanged = true
+        reclaimSeat(sameIdentity[0], sameIdentity[1], playerId, false)
+      } else if (sameIdentity && isInMatch() && disconnectedPeers.has(sameIdentity[0])) {
+        // 对局中旧连接已明确断开（座位处于 AI 代打/离线锁定状态）：
+        // 即使客户端本地会话因退出/重连失败被清掉导致缺少 seatToken，
+        // 凭同一未公开的稳定 playerId 重新加入房间时也必须允许找回原座位。
+        reclaimSeat(sameIdentity[0], sameIdentity[1], playerId, false)
       } else if (sameIdentity) {
-        // 没有正确 token 时不能夺取旧座位，也不能先分配新座位制造重复账号。
-        // 等旧连接真正离开后，后续 roster/hello 会再次完成正常分配。
+        // 旧连接仍在线且缺少有效 token 时，禁止夺取旧座位，也不分配新座位制造重复账号。
         console.warn('[host] 拒绝重复 playerId 的无效座位续接')
+      } else if (isInMatch() && peers.size > 0) {
+        // 对局已开始：真人座位已在开局时锁定，绝不能把空余 AI 座位分给新连接（否则
+        // hostGameRunner 无对应控制器，加入方会永远卡在房间准备页）。若存在唯一
+        // 已离线且昵称完全一致的原真人座位（例如掉线后换浏览器/清缓存以原昵称重新
+        // 加入房间），允许认领该离线座位并轮换 seatToken；否则明确告知对局进行中。
+        const trimmedName = message.nickname.trim()
+        const disconnectedMatches = trimmedName
+          ? [...peers.entries()].filter(
+              ([id, seat]) => id !== fromPeerId && disconnectedPeers.has(id) && seat.nickname.trim() === trimmedName,
+            )
+          : []
+        if (disconnectedMatches.length === 1) {
+          const [oldPeerId, oldSeat] = disconnectedMatches[0]
+          reclaimSeat(oldPeerId, oldSeat, playerId, true)
+        } else {
+          room.send({
+            type: 'lobby_error',
+            code: 'MATCH_IN_PROGRESS',
+            message: '对局进行中，仅原掉线玩家可凭原设备或原昵称重新加入',
+          } satisfies HostLobbyMessage, fromPeerId)
+          return
+        }
       } else {
-        // 刷新重进（peerId 变化）：稳定 playerId 只是索引，真正的续接凭据必须是
-        // 房主此前签发、且只通过定向消息发给该座位的 seatToken；昵称和可伪造的
-        // localStorage playerId 不能单独夺取旧座位。
         const seat = nextSeat()
         if (seat >= 0) {
           occupied.add(seat)
@@ -381,8 +423,12 @@ export function createHostLobby({
       const seat = peers.get(fromPeerId)
       if (seat) {
         // 客户端刷新/关闭页面时可能先发 lobby_leave，再触发 SDK leave；
-        // 对局中仍要锁住座位，保证新 peerId 能按 playerId 恢复原座位。
-        if (isInMatch()) return
+        // 对局中仍要锁住座位并记为已离线，保证新 peerId 能按原身份/原昵称恢复原座位。
+        if (isInMatch()) {
+          disconnectedPeers.add(fromPeerId)
+          return
+        }
+        disconnectedPeers.delete(fromPeerId)
         peers.delete(fromPeerId)
         occupied.delete(seat.seat)
         broadcast()
@@ -441,9 +487,10 @@ export interface ClientLobbyOptions {
   onSeatToken?: (token: string) => void
   onStart: (details: LobbyStartDetails) => void
   onClosed: () => void
+  onError?: (message: string, code: string) => void
 }
 
-export function createClientLobby({ room, onRoster, onSeatToken, onStart, onClosed }: ClientLobbyOptions) {
+export function createClientLobby({ room, onRoster, onSeatToken, onStart, onClosed, onError }: ClientLobbyOptions) {
   let nickname = ''
   let avatar = ''
   let playerId = ''
@@ -594,6 +641,11 @@ export function createClientLobby({ room, onRoster, onSeatToken, onStart, onClos
       // 禁止在 mySeat=-1 的半会话里启动承诺洗牌/发牌动画。
       pendingStart = { ...message, aiSeats: message.aiSeats ?? [], tableThemeName: message.tableThemeName ?? 'jade' }
       startIfReady()
+    }
+    else if (message.type === 'lobby_error') {
+      stopRetry()
+      stopReadyRetry()
+      onError?.(message.message, message.code)
     }
     else if (message.type === 'lobby_closed') onClosed()
   })

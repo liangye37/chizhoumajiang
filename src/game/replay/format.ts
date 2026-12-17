@@ -89,6 +89,12 @@ export function stepSummary(step: ReplayStep): string {
     case 'win':
       if (step.actionType === 'robbed-kong-win') return `抢杠胡 ${tile}`
       if (step.actionType === 'discard-win') return `胡 ${tile}`
+      if (step.actionType === 'paofeng-win') return `跑风成功 ${tile}`
+      if (step.actionType === 'caught-paofeng') return `捉跑风 ${tile}`
+      if (step.actionType === 'straight-kong') return `直杠 ${tile}`
+      if (step.actionType === 'dice-win') return `掷色子 ${tile}`
+      if (step.actionType === 'tianhu') return `天胡 ${tile}`
+      if (step.actionType === 'dihu') return `地胡 ${tile}`
       return `自摸 ${tile}`
     default:
       return tile
@@ -99,6 +105,10 @@ export function stepSummary(step: ReplayStep): string {
 export function replayWinLabel(winType: ReplayRoundFinal['winType']): string {
   if (winType === 'discard') return '胡牌'
   if (winType === 'robbed-kong') return '抢杠'
+  if (winType === 'paofeng') return '跑风成功'
+  if (winType === 'caught-paofeng') return '捉跑风'
+  if (winType === 'straight-kong') return '直杠'
+  if (winType === 'dice-kong') return '掷色子'
   if (winType === 'tianhu') return '天胡'
   if (winType === 'dihu') return '地胡'
   return '自摸'

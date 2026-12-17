@@ -102,7 +102,25 @@ const MELD_KINDS: Partial<Record<TableActionType, ReplayMeldKind>> = {
   'wind-kong': 'gang-wind',
 }
 
-const WIN_ACTIONS: ReadonlySet<TableActionType> = new Set(['self-draw', 'discard-win', 'robbed-kong-win'])
+const WIN_ACTIONS: ReadonlySet<TableActionType> = new Set([
+  'self-draw',
+  'paofeng-win',
+  'caught-paofeng',
+  'straight-kong',
+  'dice-win',
+  'tianhu',
+  'dihu',
+  'discard-win',
+  'robbed-kong-win',
+])
+
+/** 仅用于牌桌视觉演出的非副露事件，不计入牌谱副露步以保持 134 张牌守恒。 */
+const CUE_ONLY_ACTIONS: ReadonlySet<TableActionType> = new Set([
+  'facai',
+  'paofeng',
+  'dice-roll',
+  'draw',
+])
 
 /** 已带公共帧字段的步骤（墙/牌头/当前家由录制器统一补）。 */
 type ReplayStepDraft = Omit<ReplayStep, 'wallLeft' | 'headDrawn' | 'currentPlayer'>
@@ -321,6 +339,7 @@ export function createReplayRecorder(options: ReplayRecorderOptions): ReplayReco
 
     tableAction(event, frame) {
       if (!round) return
+      if (CUE_ONLY_ACTIONS.has(event.type)) return
       const actor = frame.players[event.actorIndex]
       if (!actor) return
       const isWin = WIN_ACTIONS.has(event.type)

@@ -152,8 +152,9 @@ export function createLotusOpening(options: LotusOpeningOptions) {
       if (currentSequence !== sequence) return
     }
     state.openingStage.value = 'start'
-
-    await Promise.all([options.playSoundAndWait('game_start.mp3'), options.wait(1250)])
+    // game_start.mp3 尾音较长（~3.16s），播放但不阻塞「对局开始」收起节奏，避免提示停留过久。
+    void Promise.resolve(options.playSoundAndWait('game_start.mp3')).catch(() => {})
+    await options.wait(800)
     if (currentSequence !== sequence) return
 
     let firstDice: [number, number] | null = null

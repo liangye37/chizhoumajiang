@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { createTileInstanceRenderer } from './tileInstanceRenderer'
+import { contactShadowQuaternionForTile, createTileInstanceRenderer } from './tileInstanceRenderer'
 
 describe('tileInstanceRenderer', () => {
   it.each([260, 512])('updates tile matrices through capacity %i without silently truncating a tower', (capacity) => {
@@ -102,5 +102,27 @@ describe('tileInstanceRenderer', () => {
     geometry.dispose()
     atlasGeometry.dispose()
     material.dispose()
+  })
+
+  it('aligns contact shadow orientation with flat and standing tiles across all four seats', () => {
+    const seats = [0, -Math.PI / 2, Math.PI, Math.PI / 2]
+    for (const yaw of seats) {
+      for (const standing of [false, true]) {
+        const tileQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0))
+        if (standing) tileQuat.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)))
+
+        const shadowQuat = contactShadowQuaternionForTile(tileQuat)
+        const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(shadowQuat)
+        expect(normal.x).toBeCloseTo(0, 6)
+        expect(normal.y).toBeCloseTo(1, 6)
+        expect(normal.z).toBeCloseTo(0, 6)
+
+        const tileWidthAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(tileQuat)
+        const shadowWidthAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(shadowQuat)
+        expect(shadowWidthAxis.x).toBeCloseTo(tileWidthAxis.x, 6)
+        expect(shadowWidthAxis.y).toBeCloseTo(0, 6)
+        expect(shadowWidthAxis.z).toBeCloseTo(tileWidthAxis.z, 6)
+      }
+    }
   })
 })

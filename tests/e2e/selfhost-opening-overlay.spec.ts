@@ -111,7 +111,7 @@ test('四端都出现开局提示层并完成发牌', async ({ browser }) => {
     await start.click()
 
     // ── 断言：四端都出现过开局提示层（openingStage === 'start' 的 .opening-overlay）──
-    // round_start 是瞬时消息，'start' 阶段持续 ~1.25s+；从点开始对局起每 100ms 轮询，
+    // round_start 是瞬时消息，'start' 阶段持续 ~800ms（含淡出共 ~1s）；从点开始对局起每 100ms 轮询，
     // 直到该端手牌出现为止。若某端从未出现提示层（旧 bug：客户端只有开牌/无动画），
     // 这里的轮询会在手牌出现后立即失败并给出明确信息。
     const seenOpeningOverlay = pages.map(() => ({ seen: false, tiles: false }))

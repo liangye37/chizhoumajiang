@@ -14,8 +14,9 @@ const MATCH_TYPES = new Set(['east', 'hanchan'])
 const HONORS = new Set(['east', 'south', 'west', 'north', 'red', 'green', 'white'])
 const MELD_TYPES = new Set(['peng', 'gang', 'angang', 'flower', 'chi'])
 const TABLE_ACTION_TYPES = new Set([
-  'peng', 'chi', 'discard-gang', 'concealed-gang', 'added-gang', 'flower-gang',
-  'wind-kong', 'self-draw', 'discard-win', 'robbed-kong-win',
+  'peng', 'chi', 'facai', 'discard-gang', 'concealed-gang', 'added-gang', 'flower-gang',
+  'wind-kong', 'paofeng', 'dice-roll', 'self-draw', 'paofeng-win', 'caught-paofeng',
+  'straight-kong', 'dice-win', 'tianhu', 'dihu', 'discard-win', 'robbed-kong-win', 'draw',
 ])
 const LLM_STYLES = new Set(['激进', '稳健', '话痨', '高冷'])
 const LLM_VOICE_KEYS = new Set(['default', 'deepseek', 'relay_gpt'])

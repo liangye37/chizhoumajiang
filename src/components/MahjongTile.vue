@@ -50,6 +50,7 @@ const isWildcard = computed(() => {
   return Boolean(props.wildcardTiles?.includes(props.tile))
 })
 const isJoker = computed(() => isPrecision.value || isWildcard.value || isRedSubstituted.value)
+const isMarked = computed(() => isJoker.value && !props.hidden)
 // 标记按身份区分：真钻牌（含白板被翻为钻牌）标「钻」，听牌提示替换的红中标「中」，其余替身标「替」。
 const tileMarker = computed(() => (
   isPrecision.value
@@ -78,8 +79,19 @@ const tileStyle = computed(() => {
 <template>
   <div
     class="mahjong-tile"
-    :class="{ selected, drawn, disabled, small, 'tile-back': shownTile === 'back', joker: isPrecision && !hidden, wildcard: (isWildcard || isRedSubstituted) && !hidden, red: tile === 'red' && !isRedSubstituted && !hidden }"
-    :style="tileStyle"
+    :class="{
+      selected,
+      drawn,
+      disabled,
+      small,
+      'tile-back': shownTile === 'back',
+      'tile-marked': isMarked,
+      joker: isPrecision && !hidden,
+      wildcard: isWildcard && !isRedSubstituted && !hidden,
+      zhong: isRedSubstituted && !hidden,
+      red: tile === 'red' && !isRedSubstituted && !hidden,
+    }"
+    :style="isMarked ? undefined : tileStyle"
     role="button"
     :aria-label="tileLabel"
     :aria-disabled="disabled"
@@ -88,6 +100,16 @@ const tileStyle = computed(() => {
     @keydown.enter="choose"
     @keydown.space.prevent="choose"
   >
-    <span v-if="isJoker && !hidden" class="joker-mark">{{ tileMarker }}</span>
+    <template v-if="isMarked">
+      <span class="tile-mist-wrap" aria-hidden="true">
+        <span class="tile-mist-base"></span>
+        <span class="tile-mist-halo">
+          <span class="tile-mist-clip"><span class="tile-mist-cloud"></span></span>
+        </span>
+      </span>
+      <span class="tile-body" :style="tileStyle">
+        <span class="joker-mark" aria-hidden="true">{{ tileMarker }}</span>
+      </span>
+    </template>
   </div>
 </template>

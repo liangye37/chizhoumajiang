@@ -41,14 +41,24 @@ export interface GamePlayer {
 export type TableActionType =
   | 'peng'
   | 'chi'
+  | 'facai'
   | 'discard-gang'
   | 'concealed-gang'
   | 'added-gang'
   | 'flower-gang'
   | 'wind-kong'
+  | 'paofeng'
+  | 'dice-roll'
   | 'self-draw'
+  | 'paofeng-win'
+  | 'caught-paofeng'
+  | 'straight-kong'
+  | 'dice-win'
+  | 'tianhu'
+  | 'dihu'
   | 'discard-win'
   | 'robbed-kong-win'
+  | 'draw'
 
 export interface TableActionEvent {
   id: number

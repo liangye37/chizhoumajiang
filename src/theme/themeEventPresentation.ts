@@ -1,7 +1,7 @@
 import type { RoundResult } from '../game/core/contracts/gamePort'
 import type { TableActionEvent } from '../game/core/contracts/types'
 
-export type ActionPresentationKind = 'chi' | 'peng' | 'gang' | 'win'
+export type ActionPresentationKind = 'chi' | 'peng' | 'gang' | 'win' | 'draw'
 export type PresentationStrength = 'medium' | 'strong' | 'climax'
 
 export interface TableActionPresentation {
@@ -13,14 +13,24 @@ export interface TableActionPresentation {
 export const TABLE_ACTION_PRESENTATIONS = {
   chi: { label: '吃', kind: 'chi', strength: 'medium' },
   peng: { label: '碰', kind: 'peng', strength: 'medium' },
+  facai: { label: '发财', kind: 'peng', strength: 'medium' },
   'discard-gang': { label: '杠', kind: 'gang', strength: 'strong' },
-  'concealed-gang': { label: '杠', kind: 'gang', strength: 'strong' },
+  'concealed-gang': { label: '暗杠', kind: 'gang', strength: 'strong' },
   'added-gang': { label: '杠', kind: 'gang', strength: 'strong' },
   'flower-gang': { label: '杠', kind: 'gang', strength: 'strong' },
   'wind-kong': { label: '风杠', kind: 'gang', strength: 'strong' },
+  paofeng: { label: '跑风', kind: 'gang', strength: 'strong' },
+  'dice-roll': { label: '掷色子', kind: 'gang', strength: 'strong' },
   'self-draw': { label: '自摸', kind: 'win', strength: 'climax' },
+  'paofeng-win': { label: '跑风成功', kind: 'win', strength: 'climax' },
+  'caught-paofeng': { label: '捉跑风', kind: 'win', strength: 'climax' },
+  'straight-kong': { label: '直杠', kind: 'win', strength: 'climax' },
+  'dice-win': { label: '掷色子', kind: 'win', strength: 'climax' },
+  tianhu: { label: '天胡', kind: 'win', strength: 'climax' },
+  dihu: { label: '地胡', kind: 'win', strength: 'climax' },
   'discard-win': { label: '胡', kind: 'win', strength: 'climax' },
   'robbed-kong-win': { label: '抢杠胡', kind: 'win', strength: 'climax' },
+  draw: { label: '流 局', kind: 'draw', strength: 'medium' },
 } as const satisfies Record<TableActionEvent['type'], TableActionPresentation>
 
 export function resolveTableActionPresentation(type: TableActionEvent['type']): TableActionPresentation {

@@ -555,7 +555,7 @@ describe('莲花麻将四墩流局（7–8 张）', () => {
       straightKongWin: true,
       caughtPaofengSeat: 0,
     }))
-    expect(announce).toHaveBeenCalledWith('player-1 捉!', 'red')
+    expect(announce).not.toHaveBeenCalled()
   })
 
   it('发财补尾后自摸不触发杠上开花（kongBloom 恒为 false）', async () => {
@@ -572,6 +572,7 @@ describe('莲花麻将四墩流局（7–8 张）', () => {
 
     let turnCall = 0
     const endGame = vi.fn()
+    const announce = vi.fn()
     const controller: LotusController = {
       requestTurn: async () => {
         turnCall += 1
@@ -606,15 +607,120 @@ describe('莲花麻将四墩流局（7–8 张）', () => {
       discardTile: () => undefined,
       endDraw: () => undefined,
       endGame,
-      announce: () => {},
+      announce,
       later: (callback) => { callback(); return 0 },
     })
 
     await orchestrator.beginTurn(0, { skipDraw: true, preDrawn: true })
 
+    expect(tableContext.showTableAction).toHaveBeenCalledWith('facai', 0, null, 'green', -1)
+    expect(announce).not.toHaveBeenCalled()
     expect(endGame).toHaveBeenCalledWith(0, expect.objectContaining({
       selfDraw: true,
       kongBloom: false,
     }))
+  })
+
+  it('跑风不再重复弹旧版动作公告，仅触发 paofeng 桌面动作', async () => {
+    const state = createLotusGameState()
+    state.phase.value = 'thinking'
+    state.players.push(
+      player(0, ['m1', 'm2', 'm3', 's1', 's2', 's3', 'p1', 'p2', 'p3', 'east', 'east', 'east', 'white', 's7']),
+      player(1),
+      player(2),
+      player(3),
+    )
+    state.jokerTiles.value = ['white']
+
+    const announce = vi.fn()
+    const tableContext: ActionContext = {
+      players: state.players,
+      currentPlayer: state.currentPlayer,
+      showTableAction: vi.fn(),
+      showScoreFlow: vi.fn(),
+      playSound: vi.fn(),
+    }
+    const controller: LotusController = {
+      requestTurn: async () => ({ kind: 'paofeng' }),
+      requestDiscardHu: async () => ({ kind: 'pass' }),
+      requestClaim: async () => ({ kind: 'pass' }),
+      requestChi: async () => ({ kind: 'pass' }),
+      requestRobKong: async () => 'pass',
+    }
+    const orchestrator = createLotusTurnOrchestrator({
+      state,
+      controllers: [controller, controller, controller, controller],
+      tableContext,
+      structuralMeldCount: () => 0,
+      drawFor: async () => true,
+      performConcealedKong: async () => {},
+      performWindKong: async () => {},
+      declareAddedKong: () => undefined,
+      settleAddedKong: () => undefined,
+      discardTile: () => undefined,
+      endDraw: () => undefined,
+      endGame: vi.fn(),
+      announce,
+      later: () => 0,
+    })
+
+    await orchestrator.beginTurn(0, { skipDraw: true, preDrawn: true })
+
+    expect(state.paofengSeat.value).toBe(0)
+    expect(tableContext.showTableAction).toHaveBeenCalledWith('paofeng', 0, null, 'white', -1)
+    expect(announce).not.toHaveBeenCalled()
+  })
+
+  it('掷色子不再重复弹旧版点数公告，仅在翻出未胡牌时保留翻牌结果提示', async () => {
+    const state = createLotusGameState()
+    state.phase.value = 'thinking'
+    state.players.push(
+      player(0, ['m1', 'm2', 'm3', 's1', 's2', 's3', 'p1', 'p2', 'p3', 's7']),
+      player(1),
+      player(2),
+      player(3),
+    )
+    state.players[0].melds = [{ type: 'gang', tile: 'east', from: 1, tiles: ['east', 'east', 'east', 'east'] }]
+    state.jokerTiles.value = ['white']
+    state.wall.value = Array(20).fill('p9')
+
+    const announce = vi.fn()
+    const tableContext: ActionContext = {
+      players: state.players,
+      currentPlayer: state.currentPlayer,
+      showTableAction: vi.fn(),
+      showScoreFlow: vi.fn(),
+      playSound: vi.fn(),
+    }
+    const controller: LotusController = {
+      requestTurn: async () => ({ kind: 'roll-dice' }),
+      requestDiscardHu: async () => ({ kind: 'pass' }),
+      requestClaim: async () => ({ kind: 'pass' }),
+      requestChi: async () => ({ kind: 'pass' }),
+      requestRobKong: async () => 'pass',
+    }
+    const orchestrator = createLotusTurnOrchestrator({
+      state,
+      controllers: [controller, controller, controller, controller],
+      tableContext,
+      structuralMeldCount: (seat) => state.players[seat].melds.length,
+      drawFor: async () => true,
+      performConcealedKong: async () => {},
+      performWindKong: async () => {},
+      declareAddedKong: () => undefined,
+      settleAddedKong: () => undefined,
+      discardTile: () => undefined,
+      endDraw: () => undefined,
+      endGame: vi.fn(),
+      announce,
+      rollDie: () => 2,
+      later: () => 0,
+    })
+
+    await orchestrator.beginTurn(0, { skipDraw: true, preDrawn: true })
+
+    expect(tableContext.showTableAction).toHaveBeenCalledWith('dice-roll', 0, null, 'm1', -1)
+    expect(announce).toHaveBeenCalledTimes(1)
+    expect(announce).toHaveBeenCalledWith('player-0 翻出 九筒', 'gold')
   })
 })

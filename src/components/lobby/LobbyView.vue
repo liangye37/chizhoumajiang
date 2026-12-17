@@ -347,9 +347,10 @@ function viewRules() {
   flex-direction: column;
   gap: 8px;
   padding: 14px 16px;
-  border: 1px solid var(--theme-border);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--theme-panel-elevated) 80%, transparent);
+  border: 1px solid var(--theme-border-subtle, var(--theme-border));
+  border-radius: 11px;
+  background: var(--theme-badge-bg, color-mix(in oklab, var(--theme-panel-elevated) 80%, transparent));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
 }
 .lan-unavailable-card strong {
   color: var(--theme-text);
@@ -369,28 +370,37 @@ function viewRules() {
 .lan-connect-row input {
   flex: 1;
   min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--theme-border);
-  border-radius: 7px;
-  background: var(--theme-panel);
+  padding: 8px 11px;
+  border: 1px solid var(--theme-border-subtle, var(--theme-border));
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--theme-panel) 88%, #000);
   color: var(--theme-text);
   font-size: 13px;
 }
 .lan-connect-row button {
-  padding: 8px 14px;
-  border-radius: 7px;
+  padding: 8px 15px;
+  border: 1px solid var(--theme-border-strong, var(--theme-border));
+  border-radius: 8px;
+  background: var(--theme-cta-bg, var(--theme-button));
+  color: var(--theme-cta-text, var(--theme-button-text));
   white-space: nowrap;
+  cursor: pointer;
 }
 .lan-address-bar {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  border: 1px solid var(--theme-border);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--theme-panel-elevated) 75%, transparent);
+  border: 1px solid var(--theme-badge-border, var(--theme-border-subtle));
+  border-radius: 9px;
+  background: var(--theme-badge-bg, color-mix(in oklab, var(--theme-panel-elevated) 75%, transparent));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06);
   font-size: 12px;
   cursor: pointer;
+  transition: border-color .16s ease, background .16s ease;
+}
+.lan-address-bar:hover {
+  border-color: var(--theme-accent);
 }
 .lan-address-bar span {
   color: var(--theme-text-muted);
@@ -406,14 +416,20 @@ function viewRules() {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 .lan-address-bar em {
-  color: var(--theme-accent);
+  padding: 2px 7px;
+  border: 1px solid color-mix(in oklab, var(--theme-accent) 42%, transparent);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--theme-accent) 14%, transparent);
+  color: var(--theme-accent-text);
+  font-size: 11px;
   font-style: normal;
+  font-weight: 700;
   white-space: nowrap;
 }
 .lan-switch-btn {
-  padding: 2px 6px;
-  border: 1px solid var(--theme-border);
-  border-radius: 5px;
+  padding: 2px 7px;
+  border: 1px solid var(--theme-border-subtle, var(--theme-border));
+  border-radius: 6px;
   background: var(--theme-panel);
   color: var(--theme-text-muted);
   font-size: 11px;
@@ -421,6 +437,7 @@ function viewRules() {
   cursor: pointer;
 }
 .lan-switch-btn:hover {
+  border-color: var(--theme-accent);
   color: var(--theme-text);
 }
 .lobby-version {
@@ -428,10 +445,10 @@ function viewRules() {
   z-index: 65;
   right: max(16px, var(--safe-right));
   bottom: max(14px, var(--safe-bottom));
-  padding: 3px 9px;
-  border: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+  padding: 3px 10px;
+  border: 1px solid var(--theme-border-subtle, color-mix(in oklab, var(--theme-border) 55%, transparent));
   border-radius: 999px;
-  background: color-mix(in srgb, var(--theme-panel) 78%, transparent);
+  background: color-mix(in oklab, var(--theme-panel) 84%, transparent);
   color: var(--theme-text-muted);
   font: 600 12px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace;
   letter-spacing: .04em;

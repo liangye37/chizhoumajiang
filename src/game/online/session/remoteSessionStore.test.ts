@@ -125,4 +125,33 @@ describe('remoteSessionStore', () => {
     expect(storage.data[`mock:peer-a:${REMOTE_STORAGE_KEYS.session}`]).toBeTruthy()
     expect(storage.data[`mock:peer-b:${REMOTE_STORAGE_KEYS.session}`]).toBeTruthy()
   })
+
+  it('clearSession 后仍保留按房间缓存的 seatToken，供手动重新加入房间时认领原座位', () => {
+    const storage = memoryStorage()
+    const store = createRemoteSessionStore(() => storage)
+
+    // 即使在 saveSession 之前收到 token，按 roomId 传入也不会被丢弃
+    store.saveSeatToken('tok-1234', '1234', 'guest-1')
+    expect(store.loadSeatToken('1234', 'guest-1')).toBe('tok-1234')
+
+    store.saveSession({
+      roomId: '1234',
+      rejoinCode: '',
+      nickname: '甲',
+      playerId: 'guest-1',
+      mode: 'east',
+      rulesetId: 'congyang',
+    })
+    expect(store.loadSession()?.seatToken).toBe('tok-1234')
+
+    // 主动退出或自动重连耗尽清掉自动恢复会话，但不丢失原房间续接凭据
+    store.clearSession()
+    expect(store.loadSession()).toBeNull()
+    expect(store.loadSeatToken('1234', 'guest-1')).toBe('tok-1234')
+    expect(store.loadSeatToken('1234', 'guest-other')).toBeUndefined()
+
+    // 终局或关闭房间时显式清理该房间 token
+    store.clearSeatToken('1234')
+    expect(store.loadSeatToken('1234', 'guest-1')).toBeUndefined()
+  })
 })

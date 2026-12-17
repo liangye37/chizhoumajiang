@@ -181,18 +181,26 @@ export class RoomRelay implements DurableObject {
         }
       }
 
-      const activeDistinctPeers = new Set(
-        this.orderedSockets(roomId)
-          .filter((item) => item.ws !== ws)
-          .map((item) => item.att.peerId),
-      )
+      const remainingBeforeJoin = this.orderedSockets(roomId).filter((item) => item.ws !== ws)
+      const activeDistinctPeers = new Set(remainingBeforeJoin.map((item) => item.att.peerId))
       if (!activeDistinctPeers.has(peerId) && activeDistinctPeers.size >= this.limits.maxPeersPerRoom) {
         this.sendJson(ws, { type: 'error', code: 'room_full', message: '房间人数已达上限' })
         try { ws.close(4008, 'room_full') } catch { /* noop */ }
         return
       }
 
-      const att: Attachment = { peerId, roomId, joinedAt: inheritedJoinedAt ?? Date.now() }
+      // 若原房主短时断连（旧 socket 已被 handleDisconnect 清理，但房间内仍有其他成员、meta 尚未清空）
+      // 随后使用同一 peerId 静默重连：恢复其最早加入序号，避免房主位被误移交给客机导致后续重进端全部拒收房主消息。
+      let effectiveJoinedAt = inheritedJoinedAt
+      if (effectiveJoinedAt === null) {
+        const meta = await this.getMeta()
+        if (meta && typeof meta.hostPeerId === 'string' && meta.hostPeerId === peerId) {
+          const earliest = remainingBeforeJoin[0]?.att.joinedAt
+          effectiveJoinedAt = earliest != null ? Math.min(earliest - 1, Date.now()) : Date.now()
+        }
+      }
+
+      const att: Attachment = { peerId, roomId, joinedAt: effectiveJoinedAt ?? Date.now() }
       ws.serializeAttachment(att)
 
       const members = this.orderedSockets(roomId)

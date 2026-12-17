@@ -65,38 +65,40 @@ watch(chatPage, () => { notice.value = '' })
   margin: auto;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--theme-border);
-  border-radius: 12px;
-  background: var(--theme-panel);
+  border: 1px solid var(--theme-border-strong, var(--theme-border));
+  border-radius: 14px;
+  background: var(--theme-panel-glass, var(--theme-panel));
   color: var(--theme-text);
-  box-shadow: 0 18px 60px #0009;
+  color-scheme: dark;
+  box-shadow: var(--theme-card-shadow, 0 18px 60px #0009);
 }
 .table-interaction-dialog[open] { display: flex; flex-direction: column; }
-.table-interaction-dialog::backdrop { background: #0009; }
+.table-interaction-dialog::backdrop { background: rgba(2, 8, 6, .74); backdrop-filter: blur(4px); }
 .table-interaction-dialog header {
   display: flex;
   flex: none;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 4px 12px 4px 14px;
-  border-bottom: 1px solid var(--theme-border);
-  background: var(--theme-panel-elevated);
+  padding: 6px 12px 6px 16px;
+  border-bottom: 1px solid var(--theme-border-subtle, var(--theme-border));
+  background: color-mix(in oklab, var(--theme-panel-elevated) 92%, var(--theme-panel));
 }
-.table-interaction-dialog h2 { min-width: 0; margin: 0; color: var(--theme-accent-text); font-size: 16px; overflow-wrap: anywhere; }
+.table-interaction-dialog h2 { min-width: 0; margin: 0; color: var(--theme-accent-text); font-size: 16px; letter-spacing: .06em; overflow-wrap: anywhere; }
 .table-interaction-dialog button {
   min-height: var(--control-hit-target);
-  padding: 6px 9px;
-  border: 1px solid var(--theme-border);
-  border-radius: 8px;
-  background: var(--theme-panel);
+  padding: 6px 10px;
+  border: 1px solid var(--theme-border-subtle, var(--theme-border));
+  border-radius: 9px;
+  background: var(--theme-badge-bg, var(--theme-panel));
   color: var(--theme-text);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
+  transition: border-color .16s ease, background .16s ease;
 }
 .table-interaction-dialog button:hover,
-.table-interaction-dialog button[aria-pressed="true"] { border-color: var(--theme-accent); background: var(--theme-panel-elevated); }
+.table-interaction-dialog button[aria-pressed="true"] { border-color: var(--theme-accent); background: color-mix(in oklab, var(--theme-accent) 16%, var(--theme-panel-elevated)); }
 .table-interaction-dialog button[aria-pressed="true"] { color: var(--theme-accent-text); font-weight: 700; }
 .table-interaction-dialog button:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: -2px; }
 .interaction-close { display: grid; place-items: center; flex: none; width: var(--control-hit-target); }
